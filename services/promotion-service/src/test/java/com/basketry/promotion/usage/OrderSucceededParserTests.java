@@ -24,7 +24,8 @@ import tools.jackson.databind.node.ObjectNode;
  * order.succeeded as promotion-service reads it (DESIGN.md Section 5,
  * promotion-service). The accepted event is order-service's own golden file,
  * read from order-service's module, so the two services cannot drift apart
- * unseen; every refusal is that file with one change.
+ * unseen; every refusal is that file with one change. Its coupon file (an order
+ * with a coupon, one merchant comped) is read too.
  */
 class OrderSucceededParserTests {
 
@@ -36,12 +37,17 @@ class OrderSucceededParserTests {
 
     /** services/promotion-service/../order-service/src/test/resources/contracts, from where this class was compiled to. */
     static Path goldenFile() throws URISyntaxException {
+        return goldenFile("order-succeeded.json");
+    }
+
+    /** One of order-service's golden files of order.succeeded, by name. */
+    static Path goldenFile(String name) throws URISyntaxException {
         Path classes = Path.of(OrderSucceededParserTests.class.getProtectionDomain().getCodeSource().getLocation()
                 .toURI());
         for (Path dir = classes; dir != null; dir = dir.getParent()) {
             if (dir.getFileName() != null && dir.getFileName().toString().equals("promotion-service")
                     && Files.isRegularFile(dir.resolve("build.gradle.kts"))) {
-                return dir.resolve("../order-service/src/test/resources/contracts/order-succeeded.json").normalize();
+                return dir.resolve("../order-service/src/test/resources/contracts/" + name).normalize();
             }
         }
         throw new IllegalStateException("No promotion-service module directory above " + classes);
@@ -90,6 +96,25 @@ class OrderSucceededParserTests {
         assertThat(event.eventId()).isEqualTo(UUID.fromString("00000000-0000-4000-8000-000000000005"));
         assertThat(event.orderId()).isEqualTo(7);
         assertThat(event.couponCode()).isNull();
+        assertThat(event.occurredAt()).isEqualTo(Instant.parse("2026-11-13T10:00:00Z"));
+    }
+
+    /**
+     * order-service's golden file of an order with a coupon (ROADMAP A9):
+     * merchant 3 charged after a discount, merchant 5 comped, with a
+     * commissionRate and a transactionRef of null and a discount equal to its
+     * subtotal. Read as it is, with the parser unchanged. Mutations: a
+     * merchant's commissionRate required to be a JSON number; the code read
+     * from "coupon".
+     */
+    @Test
+    void orderServicesGoldenCouponEventIsRead() throws Exception {
+        OrderSucceeded event = parse(Files.readString(goldenFile("order-succeeded-coupon.json"),
+                StandardCharsets.UTF_8).strip());
+
+        assertThat(event.eventId()).isEqualTo(UUID.fromString("00000000-0000-4000-8000-000000000006"));
+        assertThat(event.orderId()).isEqualTo(8);
+        assertThat(event.couponCode()).isEqualTo(new CouponCode("SAVE20"));
         assertThat(event.occurredAt()).isEqualTo(Instant.parse("2026-11-13T10:00:00Z"));
     }
 

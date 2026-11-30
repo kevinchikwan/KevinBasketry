@@ -22,13 +22,25 @@ public final class OrderEvents {
     /**
      * One per order, written in the transaction that decides SUCCEEDED.
      * platform-service and promotion-service will need nothing else.
+     * promotion-service parses it (schemaVersion 1): a change to anything its
+     * parser reads (schemaVersion, eventId, orderId, occurredAt, couponCode
+     * null or normalised, a non-empty merchants array, each merchantId, each
+     * discount 0 or more with at most 2 decimal places), or a removed or
+     * renamed field, needs schemaVersion 2, with both accepted while the
+     * services are rolled out; a new field, or a null in a field it does not
+     * read, does not.
      */
     public record OrderSucceeded(int schemaVersion, UUID eventId, long orderId, String orderReference,
                                  long buyerAccountId, String couponCode, BigDecimal totalAmount,
                                  List<Merchant> merchants, List<Item> items, Instant occurredAt) {
     }
 
-    /** One entry per charge leg. */
+    /**
+     * One entry per merchant of the cart, in merchantId order (OrderMerchants).
+     * A merchant with no charge leg (its net came to zero) has amount 0.00,
+     * discount equal to subtotal, commission 0.00, and commissionRate and
+     * transactionRef null.
+     */
     public record Merchant(long merchantId, BigDecimal subtotal, BigDecimal discount, BigDecimal amount,
                            BigDecimal commissionRate, BigDecimal commission, String transactionRef) {
     }

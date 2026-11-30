@@ -6,11 +6,14 @@ import com.basketry.order.outbox.OrderEvents.OrderFailed;
 import com.basketry.order.outbox.OrderEvents.OrderSucceeded;
 import com.basketry.order.outbox.OrderEvents.Reason;
 import com.basketry.order.order.OrderLine;
+import com.basketry.order.order.OrderMerchants;
+import com.basketry.order.order.OrderMerchants.OrderMerchant;
 import com.basketry.order.order.OrderPlacement.Placed;
 import com.basketry.order.outbox.OrderRequests.MerchantChargeRequested;
 import com.basketry.order.outbox.OrderRequests.MerchantRefundRequested;
 import com.basketry.order.outbox.OrderRequests.StockReleaseRequested;
 import com.basketry.order.outbox.OrderRequests.StockReserveRequested;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
@@ -28,6 +31,9 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @Service
 public class OrderOutbox {
+
+    /** A comped merchant's commission: nothing was charged. */
+    private static final BigDecimal NO_COMMISSION = new BigDecimal("0.00");
 
     private final OutboxRepository outbox;
     private final CardNumberScrub scrub;
@@ -78,7 +84,12 @@ public class OrderOutbox {
                 OrderRequests.SCHEMA_VERSION, eventId, orderId, productId, quantity, now));
     }
 
-    /** order.succeeded, in the transaction that decides SUCCEEDED. Fails if no transaction is open. */
+    /**
+     * order.succeeded, in the transaction that decides SUCCEEDED. Every merchant
+     * of the cart, from the stored rows (OrderMerchants): a comped merchant has
+     * a commission of 0.00, and a commissionRate and transactionRef of null
+     * (nothing was charged). Fails if no transaction is open.
+     */
     @Transactional(propagation = Propagation.MANDATORY)
     public void recordSucceeded(CustomerOrder order, List<MerchantCharge> charges, List<OrderLine> lines) {
         UUID eventId = UUID.randomUUID();
@@ -86,9 +97,7 @@ public class OrderOutbox {
         write(OrderRequests.SUCCEEDED_TOPIC, order.getId(), eventId, now, new OrderSucceeded(
                 OrderEvents.SCHEMA_VERSION, eventId, order.getId(), order.getOrderReference(),
                 order.getBuyerAccountId(), order.getCouponCode(), order.getTotalAmount(),
-                charges.stream().map(charge -> new OrderEvents.Merchant(charge.getMerchantId(), charge.getSubtotal(),
-                        charge.getDiscount(), charge.getAmount(), charge.getCommissionRate(), charge.getCommission(),
-                        charge.getTransactionRef())).toList(),
+                OrderMerchants.of(charges, lines).stream().map(OrderOutbox::merchant).toList(),
                 lines.stream().map(line -> new OrderEvents.Item(line.getProductId(), line.getMerchantId(),
                         line.getQuantity(), line.getUnitPrice(), line.getLineAmount())).toList(),
                 now));
@@ -121,6 +130,15 @@ public class OrderOutbox {
             cancelled += outbox.markCancelled(row.getId(), scrub.scrubbed(row.getPayload()));
         }
         return cancelled;
+    }
+
+    private static OrderEvents.Merchant merchant(OrderMerchant merchant) {
+        MerchantCharge leg = merchant.charge();
+        return leg == null
+                ? new OrderEvents.Merchant(merchant.merchantId(), merchant.subtotal(), merchant.discount(),
+                        merchant.amount(), null, NO_COMMISSION, null)
+                : new OrderEvents.Merchant(merchant.merchantId(), merchant.subtotal(), merchant.discount(),
+                        merchant.amount(), leg.getCommissionRate(), leg.getCommission(), leg.getTransactionRef());
     }
 
     private void write(String topic, long orderId, UUID eventId, Instant now, Object request) {

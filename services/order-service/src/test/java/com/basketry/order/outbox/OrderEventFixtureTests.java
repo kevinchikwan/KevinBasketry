@@ -62,6 +62,30 @@ class OrderEventFixtureTests extends SagaTestBase {
     }
 
     /**
+     * order.succeeded for an order with a coupon (ROADMAP A9): every merchant
+     * of the cart, merchant 3 charged after its discount and merchant 5 comped,
+     * shown from its line with commissionRate and transactionRef null and a
+     * commission of 0.00. The discounts are promotion-service's for a FIXED
+     * 20.00 platform coupon over subtotals 25.50 and 0.01: the floors are 19.99
+     * and 0.00, and the cent left over goes to the larger remainder, merchant 5
+     * (DESIGN.md Section 2, promotion-service). promotion-service's
+     * OrderSucceededParserTests reads this file too. Mutations: the comped
+     * merchant left out; its commissionRate written as 0.00.
+     */
+    @Test
+    void orderSucceededWithACouponIsTheGoldenCouponFile() {
+        long id = placedOrder("SAVE20", Map.of(MERCHANT, "19.99", 5L, "0.01"),
+                priced(43, 5, "0.01", 1), priced(42, MERCHANT, "8.50", 3));
+        charged(id, MERCHANT);
+        reserved(id, 42);
+        reserved(id, 43);
+
+        OutboxEvent event = rows(id, OrderRequests.SUCCEEDED_TOPIC).getFirst();
+        assertThat(normalised(event, orderOf(id), fixture("order-succeeded-coupon.json")))
+                .isEqualTo(fixture("order-succeeded-coupon.json"));
+    }
+
+    /**
      * Charges first, then lines; merchantId only for a CHARGE, productId only
      * for a RESERVE. Mutations: NON_NULL removed from Reason ("productId":null
      * written); the lines' reasons first.

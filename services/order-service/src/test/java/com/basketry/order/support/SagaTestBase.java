@@ -1,16 +1,25 @@
 package com.basketry.order.support;
 
+import com.basketry.order.order.Amounts;
+import com.basketry.order.order.Amounts.PricedLine;
 import com.basketry.order.order.CustomerOrder;
 import com.basketry.order.order.MerchantCharge;
 import com.basketry.order.order.OrderLine;
+import com.basketry.order.order.OrderPlacement;
+import com.basketry.order.order.OrderPlacement.Placed;
+import com.basketry.order.order.OrderReferences;
+import com.basketry.order.outbox.OrderOutbox;
 import com.basketry.order.outbox.OrderRequests;
 import com.basketry.order.outbox.OutboxEvent;
 import com.basketry.order.saga.SagaResult;
 import com.basketry.order.saga.SagaService;
 import com.basketry.order.saga.SagaTimer;
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -19,6 +28,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * The coordinator's tests: the real application with a clock the test moves,
@@ -60,6 +70,12 @@ public abstract class SagaTestBase extends OrderServiceTestBase {
     @Autowired
     protected SagaTimer timer;
 
+    @Autowired
+    private OrderPlacement placement;
+
+    @Autowired
+    private OrderOutbox orderOutbox;
+
     @BeforeEach
     void startAtT0() {
         clock.set(T0);
@@ -74,6 +90,39 @@ public abstract class SagaTestBase extends OrderServiceTestBase {
         givenMerchant(OTHER_MERCHANT, "5.00");
         return checkout(command("key-" + String.format("%04d", KEYS.incrementAndGet()), "5.00",
                 PRODUCT_A, 1, PRODUCT_B, 2)).order().getId();
+    }
+
+    /**
+     * An order placed as checkout's last step places it (one transaction: the
+     * order PENDING, its legs and lines, and its requests in the outbox), with
+     * the coupon code and each merchant's discount given here. Checkout cannot
+     * take a coupon until A9's last commit, so the coordinator's coupon tests
+     * start from here; every rate is 5.00.
+     *
+     * @param discounts merchantId to discount, as promotion-service would answer
+     */
+    protected long placedOrder(String couponCode, Map<Long, String> discounts, PricedLine... cart) {
+        Map<Long, BigDecimal> rates = new LinkedHashMap<>();
+        Map<Long, BigDecimal> given = new LinkedHashMap<>();
+        for (PricedLine line : cart) {
+            rates.put(line.merchantId(), new BigDecimal("5.00"));
+        }
+        discounts.forEach((merchantId, discount) -> given.put(merchantId, new BigDecimal(discount)));
+        Amounts amounts = Amounts.of(List.of(cart), rates, given);
+        int key = KEYS.incrementAndGet();
+        CustomerOrder order = new CustomerOrder(OrderReferences.next(), BUYER, "key-" + String.format("%04d", key),
+                "fingerprint-" + key, couponCode, amounts.total(), clock.instant(), clock.instant().plus(DEADLINE));
+        Placed placed = new TransactionTemplate(transactionManager).execute(status -> {
+            Placed written = placement.place(order, amounts);
+            orderOutbox.recordCheckoutRequests(written, CARD);
+            return written;
+        });
+        return placed.order().getId();
+    }
+
+    /** One cart line: product, merchant, unit price, quantity. */
+    protected static PricedLine priced(long productId, long merchantId, String unitPrice, int quantity) {
+        return new PricedLine(productId, merchantId, "Product " + productId, new BigDecimal(unitPrice), quantity);
     }
 
     /** The order's checkout requests as if the relay had sent them: only later rows stay PENDING. */

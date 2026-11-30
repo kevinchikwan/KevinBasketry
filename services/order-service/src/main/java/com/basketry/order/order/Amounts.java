@@ -23,8 +23,9 @@ import java.util.Map;
  * </ul>
  *
  * <p>A merchant whose amount comes to zero gets no charge leg (DESIGN.md Section
- * 2, promotion-service). Discounts are all zero until promotion-service exists,
- * so today every merchant has one.
+ * 2, promotion-service). A negative amount, or a discount for a merchant not
+ * in the cart, cannot come from a valid pricing answer (PromotionClient
+ * refuses one), so it throws rather than dropping a leg.
  */
 public record Amounts(List<LineAmounts> lines, List<MerchantAmounts> charges, BigDecimal total) {
 
@@ -44,6 +45,11 @@ public record Amounts(List<LineAmounts> lines, List<MerchantAmounts> charges, Bi
                     line.unitPrice(), line.quantity(), lineAmount));
             subtotals.merge(line.merchantId(), lineAmount, BigDecimal::add);
         }
+        for (Long merchantId : discounts.keySet()) {
+            if (!subtotals.containsKey(merchantId)) {
+                throw new IllegalArgumentException("A discount for merchant " + merchantId + ", not in the cart");
+            }
+        }
         List<MerchantAmounts> charges = new ArrayList<>();
         BigDecimal total = BigDecimal.ZERO.setScale(2);
         for (Map.Entry<Long, BigDecimal> merchant : subtotals.entrySet()) {
@@ -51,7 +57,11 @@ public record Amounts(List<LineAmounts> lines, List<MerchantAmounts> charges, Bi
             BigDecimal subtotal = merchant.getValue();
             BigDecimal discount = discounts.getOrDefault(merchantId, BigDecimal.ZERO).setScale(2);
             BigDecimal amount = subtotal.subtract(discount);
-            if (amount.signum() <= 0) {
+            if (amount.signum() < 0) {
+                throw new IllegalArgumentException("A discount above the subtotal of merchant " + merchantId);
+            }
+            if (amount.signum() == 0) {
+                // Comped: no charge leg; its lines still reserve, and it is shown from them (OrderMerchants).
                 continue;
             }
             BigDecimal rate = rates.get(merchantId);

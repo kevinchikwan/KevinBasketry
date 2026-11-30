@@ -842,6 +842,11 @@ promotion-service). Its answer is checked before it is used:
   2 decimal places, a field missing or wrongly typed) is 503
   `PROMOTION_UNAVAILABLE`, logged as an ERROR and never guessed. Connect 2 s,
   read 5 s, no retry inside the request, as for the other calls.
+  The answer is read with the client's own strict reader (strict UTF-8, no
+  repeated field, nothing after the object, numbers as BigDecimal), and at
+  most 65,537 bytes of it: more than 64 KB is `PROMOTION_UNAVAILABLE`. No test
+  can show that only 65,537 bytes are read, since reading the whole body and
+  then refusing it gives the same answer, so the code reads with `readNBytes`.
 
 Either way nothing is stored. A merchant whose net comes to zero gets no
 charge leg but keeps its reservations (Section 2, promotion-service), so the
@@ -2598,7 +2603,12 @@ money value is a JSON number at scale 2. promotion-service consumes the event
 versions accepted while the services are rolled out; a new field does not
 (unknown fields are ignored). The example above (no coupon) is the golden
 file's, and promotion-service's parser test reads that same file from
-order-service's module.
+order-service's module. Beside it, `order-succeeded-coupon.json` is an order
+with a FIXED 20.00 platform coupon: merchant 3 charged after a 19.99 discount,
+merchant 5 (a 0.01 subtotal, given the cent left over) comped; both services'
+tests read it too. The coordinator's zero-leg tests (`SagaZeroLegTests`) cover
+a fully comped order that succeeds, one whose reservation fails (released, no
+refund) and one that passes its deadline.
 
 **promotion-service's `order.succeeded` listener** (the usage count, Section 2,
 promotion-service):

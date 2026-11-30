@@ -128,6 +128,43 @@ class AmountsTests {
         assertThat(amounts.lines()).hasSize(2);
     }
 
+    /**
+     * A negative net cannot come from a valid answer (PromotionClient refuses a
+     * discount above its merchant's subtotal), so Amounts throws rather than
+     * dropping the leg: the merchant would ship its goods unpaid. Mutation: a
+     * negative net treated as zero (no leg, as before A9).
+     */
+    @Test
+    void aDiscountAboveItsSubtotalIsABug() {
+        assertThatThrownBy(() -> Amounts.of(List.of(line(1, 3, "10.00", 1), line(2, 4, "5.00", 2)), FIVE_PERCENT,
+                Map.of(3L, new BigDecimal("10.01"))))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("merchant 3");
+    }
+
+    /** Mutation: a discount for a merchant not in the cart ignored. */
+    @Test
+    void aDiscountForAMerchantNotInTheCartIsABug() {
+        assertThatThrownBy(() -> Amounts.of(List.of(line(1, 3, "10.00", 1)), FIVE_PERCENT,
+                Map.of(4L, new BigDecimal("1.00"))))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("merchant 4");
+    }
+
+    /**
+     * Every merchant comped: no leg at all and a total of 0.00 at scale 2,
+     * every line kept. Mutation: the total started at 0 (scale 0).
+     */
+    @Test
+    void aFullyCompedCartHasNoLegAndATotalOfZero() {
+        Amounts amounts = Amounts.of(List.of(line(1, 3, "10.00", 1), line(2, 4, "5.00", 2)), FIVE_PERCENT,
+                Map.of(3L, new BigDecimal("10.00"), 4L, new BigDecimal("10.00")));
+
+        assertThat(amounts.charges()).isEmpty();
+        assertThat(amounts.total()).isEqualTo(new BigDecimal("0.00"));
+        assertThat(amounts.lines()).hasSize(2);
+    }
+
     /** Mutation: a missing rate taken as 0.00 (the merchant would pay no commission). */
     @Test
     void aMerchantWithoutARateIsABug() {
