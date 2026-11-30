@@ -1728,7 +1728,9 @@ account); identity-service never issues another, so any other is a 401.
     *(A real system would send a tokenized payment-method reference, never a
     raw card number.)*
   - **202** with `Location: /orders/{reference}` and the order (the buyer's
-    view, below), in `PENDING`, for the first request. The saga runs after the
+    view, below), in `PENDING`, for the first request. Its `merchants` are in
+    `merchantId` order, as in a replay and the GET; its `lines` are in the
+    cart's order (a replay and the GET list them by `productId`). The saga runs after the
     answer; the Buyer app polls `GET /orders/{reference}`. `Location` is a
     relative URI: behind a gateway, the service cannot know its public host.
   - **200** with the same `Location` and the order **as it stands now** for a
@@ -1788,7 +1790,10 @@ account); identity-service never issues another, so any other is a 401.
     merchant whose lines were fully comped has no charge leg and is built from
     its lines, as in `order.succeeded` (Section 5): `subtotal` the sum of its
     line amounts, `discount` equal to it, `amount` 0.00, and `status` and
-    `reasonCode` `null` (nothing was charged). No commission, no
+    `reasonCode` `null` (nothing was charged). The figures come only from the
+    stored rows, never from checkout's pricing in memory, so the 202, a replay,
+    the GET and `order.succeeded` agree on every merchant's subtotal, discount
+    and amount. No commission, no
     `transactionRef`, no `needsAttention`. The order's status is shown as it is (`FAILING` is "failed
     and being reversed", FR-B18; a late charge shows it again). A leg's status
     is shown as the buyer should read it: `STUCK` as the compensation still
@@ -1796,8 +1801,8 @@ account); identity-service never issues another, so any other is a 401.
     with its reason `NO_RESULT`. Our repair queue is not the buyer's business.
   - Merchant: `reference`, `status`, `buyerAccountId` (**never an email**),
     `createdAt`, its own charge leg only (`subtotal`, `discount`, `amount`,
-    `commissionRate`, `commission`, `status`, `reasonCode`, `transactionRef`)
-    and its own lines only. Not the order total, not another merchant's lines
+    `commissionRate`, `commission`, `status`, `reasonCode`, `transactionRef`;
+    `charge` is `null` when its lines were fully comped) and its own lines only. Not the order total, not another merchant's lines
     or leg (FR-M3, FR-M8, FR-M9).
   - Admin: everything, with raw states: plus `buyerAccountId`, `needsAttention`,
     `deadlineAt`, `decidedAt`, `completedAt`, and for every leg its commission
@@ -1805,7 +1810,7 @@ account); identity-service never issues another, so any other is a 401.
     `STUCK` leg needs. The legs are shown as stored: a fully comped merchant has
     no leg and is not added (its lines are there).
   - **A list item is a summary:** `reference`, `status`, `totalAmount` (for the
-    merchant view, its own amount), `createdAt`, `lineCount` (for the merchant
+    merchant view, its own amount, 0.00 when comped), `createdAt`, `lineCount` (for the merchant
     view, its own lines), and `needsAttention` for Admin only. The detail is at
     `GET /orders/{reference}`.
 - **Indexes** (V2): a buyer's orders `(buyer_account_id, id)`, a merchant's

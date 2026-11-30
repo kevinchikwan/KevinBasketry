@@ -5,6 +5,8 @@ import com.basketry.order.order.CustomerOrder;
 import com.basketry.order.order.LineStatus;
 import com.basketry.order.order.MerchantCharge;
 import com.basketry.order.order.OrderLine;
+import com.basketry.order.order.OrderMerchants;
+import com.basketry.order.order.OrderMerchants.OrderMerchant;
 import com.basketry.order.order.OrderStatus;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.math.BigDecimal;
@@ -16,15 +18,21 @@ import java.util.List;
  * money value is a JSON number at scale 2.
  *
  * <ul>
- *   <li>The buyer: the order and every leg, without commission,
- *       transactionRef or needsAttention. Leg states are shown as the buyer
- *       should read them: STUCK as the compensation still requested
- *       (REFUND_REQUESTED, RELEASE_REQUESTED), TIMED_OUT as FAILED with its
- *       reason NO_RESULT. Our repair queue is not the buyer's business.</li>
- *   <li>A merchant: its own charge leg and lines only, raw, and the
- *       buyerAccountId (never an email); not the order total.</li>
- *   <li>Admin: everything, raw, with the resends and due times a repair
- *       needs.</li>
+ *   <li>The buyer: the order, every merchant of the cart and every line,
+ *       without commission, transactionRef or needsAttention. Each merchant
+ *       has its subtotal, discount and amount, in merchantId order, built
+ *       from the stored rows only ({@link OrderMerchants}), so the 202, the
+ *       replay, the GET and order.succeeded agree; a comped merchant (no
+ *       charge leg) has amount 0.00 and no status or reasonCode. Leg states
+ *       are shown as the buyer should read them: STUCK as the compensation
+ *       still requested (REFUND_REQUESTED, RELEASE_REQUESTED), TIMED_OUT as
+ *       FAILED with its reason NO_RESULT. Our repair queue is not the
+ *       buyer's business.</li>
+ *   <li>A merchant: its own charge leg (null when comped) and lines only,
+ *       raw, and the buyerAccountId (never an email); not the order
+ *       total.</li>
+ *   <li>Admin: the rows as stored (no leg for a comped merchant), raw, with
+ *       the resends and due times a repair needs.</li>
  * </ul>
  */
 public final class OrderViews {
@@ -33,10 +41,12 @@ public final class OrderViews {
     }
 
     public record BuyerOrder(String reference, OrderStatus status, BigDecimal totalAmount, String couponCode,
-                             Instant createdAt, List<BuyerCharge> merchants, List<BuyerLine> lines) {
+                             Instant createdAt, List<BuyerMerchant> merchants, List<BuyerLine> lines) {
     }
 
-    public record BuyerCharge(long merchantId, BigDecimal amount, String status, String reasonCode) {
+    /** A comped merchant (no charge leg): amount 0.00, status and reasonCode null. */
+    public record BuyerMerchant(long merchantId, BigDecimal subtotal, BigDecimal discount, BigDecimal amount,
+                                String status, String reasonCode) {
     }
 
     public record BuyerLine(long productId, long merchantId, String productName, BigDecimal unitPrice, int quantity,
@@ -89,11 +99,16 @@ public final class OrderViews {
     static BuyerOrder buyer(CustomerOrder order, List<MerchantCharge> charges, List<OrderLine> lines) {
         return new BuyerOrder(order.getOrderReference(), order.getStatus(), order.getTotalAmount(),
                 order.getCouponCode(), order.getCreatedAt(),
-                charges.stream().map(charge -> new BuyerCharge(charge.getMerchantId(), charge.getAmount(),
-                        buyerStatus(charge.getStatus()), charge.getReasonCode())).toList(),
+                OrderMerchants.of(charges, lines).stream().map(OrderViews::buyerMerchant).toList(),
                 lines.stream().map(line -> new BuyerLine(line.getProductId(), line.getMerchantId(),
                         line.getProductName(), line.getUnitPrice(), line.getQuantity(), line.getLineAmount(),
                         buyerStatus(line.getStatus()), line.getReasonCode())).toList());
+    }
+
+    private static BuyerMerchant buyerMerchant(OrderMerchant merchant) {
+        MerchantCharge charge = merchant.charge();
+        return new BuyerMerchant(merchant.merchantId(), merchant.subtotal(), merchant.discount(), merchant.amount(),
+                charge == null ? null : buyerStatus(charge.getStatus()), charge == null ? null : charge.getReasonCode());
     }
 
     /** STUCK is our repair queue: the buyer sees the refund still requested. TIMED_OUT failed the order. */

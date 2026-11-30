@@ -102,6 +102,18 @@ public abstract class SagaTestBase extends OrderServiceTestBase {
      * @param discounts merchantId to discount, as promotion-service would answer
      */
     protected long placedOrder(String couponCode, Map<Long, String> discounts, PricedLine... cart) {
+        int key = KEYS.incrementAndGet();
+        return placed("key-" + String.format("%04d", key), "fingerprint-" + key, couponCode, discounts, cart)
+                .order().getId();
+    }
+
+    /**
+     * As {@link #placedOrder}, with the Idempotency-Key and request fingerprint
+     * given, returning what placement wrote: the objects checkout answers a new
+     * order (202) from.
+     */
+    protected Placed placed(String key, String fingerprint, String couponCode, Map<Long, String> discounts,
+                            PricedLine... cart) {
         Map<Long, BigDecimal> rates = new LinkedHashMap<>();
         Map<Long, BigDecimal> given = new LinkedHashMap<>();
         for (PricedLine line : cart) {
@@ -109,15 +121,13 @@ public abstract class SagaTestBase extends OrderServiceTestBase {
         }
         discounts.forEach((merchantId, discount) -> given.put(merchantId, new BigDecimal(discount)));
         Amounts amounts = Amounts.of(List.of(cart), rates, given);
-        int key = KEYS.incrementAndGet();
-        CustomerOrder order = new CustomerOrder(OrderReferences.next(), BUYER, "key-" + String.format("%04d", key),
-                "fingerprint-" + key, couponCode, amounts.total(), clock.instant(), clock.instant().plus(DEADLINE));
-        Placed placed = new TransactionTemplate(transactionManager).execute(status -> {
+        CustomerOrder order = new CustomerOrder(OrderReferences.next(), BUYER, key, fingerprint, couponCode,
+                amounts.total(), clock.instant(), clock.instant().plus(DEADLINE));
+        return new TransactionTemplate(transactionManager).execute(status -> {
             Placed written = placement.place(order, amounts);
             orderOutbox.recordCheckoutRequests(written, CARD);
             return written;
         });
-        return placed.order().getId();
     }
 
     /** One cart line: product, merchant, unit price, quantity. */
