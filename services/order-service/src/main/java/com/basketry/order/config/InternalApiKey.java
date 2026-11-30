@@ -8,7 +8,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * The shared API key (DESIGN.md Section 3) order-service sends to
- * catalog-service's and merchant-service's /internal/**. It serves no
+ * catalog-service's, merchant-service's and promotion-service's /internal/**. It serves no
  * /internal/** of its own yet. The same rules as the other services: from
  * {@code basketry.internal.api-key} ({@code BASKETRY_INTERNAL_API_KEY}),
  * whitespace stripped, shorter than {@value #MIN_LENGTH} characters = startup

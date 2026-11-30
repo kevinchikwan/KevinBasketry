@@ -26,7 +26,7 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * Every Spring test of order-service: the real application on the test
  * database (H2, or PostgreSQL in postgresTest), emptied before each test, with
- * identity-service, catalog-service and merchant-service played by
+ * identity-service, catalog-service, merchant-service and promotion-service played by
  * {@link FakeServices} over real HTTP.
  */
 @SpringBootTest
@@ -48,6 +48,7 @@ public abstract class OrderServiceTestBase {
         registry.add("basketry.identity.base-url", () -> FakeServices.shared().baseUrl());
         registry.add("basketry.catalog.base-url", () -> FakeServices.shared().baseUrl());
         registry.add("basketry.merchant.base-url", () -> FakeServices.shared().baseUrl());
+        registry.add("basketry.promotion.base-url", () -> FakeServices.shared().baseUrl());
     }
 
     protected final FakeServices services = FakeServices.shared();

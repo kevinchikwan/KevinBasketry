@@ -491,6 +491,7 @@ the first start.
 | `BASKETRY_INVENTORY_URL` | `http://localhost:8083` | catalog-service |
 | `BASKETRY_CATALOG_URL` | `http://localhost:8081` | order-service |
 | `BASKETRY_MERCHANT_URL` | `http://localhost:8082` | order-service |
+| `BASKETRY_PROMOTION_URL` | `http://localhost:8086` | order-service (only a checkout with a coupon calls it) |
 | `BASKETRY_ORDER_FINGERPRINT_KEY` | none: unset, every checkout is refused (503) | order-service (at least 32 characters, like the internal key) |
 
 The defaults are for local development only, and a service logs a WARN at

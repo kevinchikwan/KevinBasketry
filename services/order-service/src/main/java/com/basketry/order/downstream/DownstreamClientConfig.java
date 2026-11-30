@@ -29,6 +29,11 @@ class DownstreamClientConfig {
         return restClient(services.merchant());
     }
 
+    @Bean
+    RestClient promotionRestClient(DownstreamServices services) {
+        return restClient(services.promotion());
+    }
+
     private static RestClient restClient(DownstreamServices.Endpoint endpoint) {
         HttpClient httpClient = HttpClient.newBuilder()
                 .connectTimeout(endpoint.connectTimeout())

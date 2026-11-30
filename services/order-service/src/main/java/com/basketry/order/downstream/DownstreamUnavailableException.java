@@ -12,6 +12,7 @@ public class DownstreamUnavailableException extends RuntimeException {
     public static final String IDENTITY = "IDENTITY_UNAVAILABLE";
     public static final String CATALOG = "CATALOG_UNAVAILABLE";
     public static final String MERCHANT = "MERCHANT_UNAVAILABLE";
+    public static final String PROMOTION = "PROMOTION_UNAVAILABLE";
 
     private final String code;
 

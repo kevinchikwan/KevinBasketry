@@ -6,8 +6,11 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetAddress;
+import java.math.BigDecimal;
 import java.net.ServerSocket;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -16,7 +19,8 @@ import org.springframework.test.context.DynamicPropertySource;
 
 /**
  * A service nobody listens for is a 503 with its own code, not an exception
- * escaping as a 500. Mutation: RestClientException not caught in HttpAnswer.
+ * escaping as a 500. Mutations: RestClientException not caught in HttpAnswer;
+ * not caught in PromotionClient.
  */
 @SpringBootTest
 class DownstreamUnreachableTests {
@@ -27,6 +31,7 @@ class DownstreamUnreachableTests {
         registry.add("basketry.identity.base-url", () -> url);
         registry.add("basketry.catalog.base-url", () -> url);
         registry.add("basketry.merchant.base-url", () -> url);
+        registry.add("basketry.promotion.base-url", () -> url);
     }
 
     private static int closedPort() {
@@ -46,6 +51,9 @@ class DownstreamUnreachableTests {
     @Autowired
     private MerchantClient merchantClient;
 
+    @Autowired
+    private PromotionClient promotion;
+
     @Test
     void eachRefusedConnectionIsItsServicesCode() {
         assertThat(catchThrowableOfType(DownstreamUnavailableException.class,
@@ -54,5 +62,8 @@ class DownstreamUnreachableTests {
                 () -> catalog.products(List.of(10L))).code()).isEqualTo("CATALOG_UNAVAILABLE");
         assertThat(catchThrowableOfType(DownstreamUnavailableException.class,
                 () -> merchantClient.merchants(List.of(3L))).code()).isEqualTo("MERCHANT_UNAVAILABLE");
+        assertThat(catchThrowableOfType(DownstreamUnavailableException.class,
+                () -> promotion.discounts("SAVE10", new TreeMap<>(Map.of(3L, new BigDecimal("2.50"))))).code())
+                .isEqualTo("PROMOTION_UNAVAILABLE");
     }
 }

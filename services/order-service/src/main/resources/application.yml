@@ -127,8 +127,13 @@ basketry:
     base-url: ${BASKETRY_MERCHANT_URL:http://localhost:8082}
     connect-timeout: 2s
     read-timeout: 5s
+  promotion:
+    # promotion-service: POST /internal/coupons/price, a checkout's coupon (only when one is given).
+    base-url: ${BASKETRY_PROMOTION_URL:http://localhost:8086}
+    connect-timeout: 2s
+    read-timeout: 5s
   internal:
-    # Shared key sent to catalog-service's and merchant-service's /internal/**.
+    # Shared key sent to catalog-service's, merchant-service's and promotion-service's /internal/**.
     # Never committed: comes from the environment (a Kubernetes Secret when
     # deployed), the same variable the other services read. Unset = a WARN at
     # startup and every checkout refused with 503; set = at least 32 characters.
