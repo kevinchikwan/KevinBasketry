@@ -23,7 +23,7 @@ import tools.jackson.databind.annotation.JsonDeserialize;
  * letter, has at most 41 letters, digits and _, and has no run of 6 or more
  * digits; any other is counted with its path, so no client-sent text, such as
  * a card number used as a key (alone or after a letter), is ever echoed.
- * {@link #toString()} masks the card number: Spring logs
+ * {@link #toString()} masks the card number and the coupon code: Spring logs
  * the body object at DEBUG.
  */
 public record CheckoutRequest(List<LineRequest> lines,
@@ -100,11 +100,11 @@ public record CheckoutRequest(List<LineRequest> lines,
         }
     }
 
-    /** The card number masked; it is never logged. */
+    /** The card number and the coupon code masked; neither is ever logged. */
     @Override
     public String toString() {
-        return "CheckoutRequest[lines=" + lines + ", couponCode=" + couponCode + ", cardNumber=***, expectedTotal="
-                + expectedTotal + "]";
+        return "CheckoutRequest[lines=" + lines + ", couponCode=" + (couponCode == null ? "null" : "***")
+                + ", cardNumber=***, expectedTotal=" + expectedTotal + "]";
     }
 
     /** One cart line; {@code Long} so a missing or out-of-range value is named, never defaulted. */

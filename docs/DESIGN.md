@@ -690,7 +690,8 @@ CustomerOrder                   -- table customer_order (ORDER is an SQL keyword
   requestFingerprint            -- HMAC-SHA256 of the canonical request (below), hex
   status: PENDING | SUCCEEDED | FAILING | FAILED
   needsAttention: boolean       -- true exactly while a leg is STUCK
-  couponCode: nullable          -- the normalised code (stripped, upper-case); null for no coupon
+  couponCode: nullable          -- the normalised code (stripped, upper-case); null for no coupon;
+                                --   V3's CHECK is promotion-service's ck_coupon_code expression
   totalAmount: NUMERIC(12, 2)   -- the sum of the merchant charges' amounts; 0.00 for a fully comped order
   deadlineAt                    -- createdAt + the saga deadline (2 min)
   createdAt

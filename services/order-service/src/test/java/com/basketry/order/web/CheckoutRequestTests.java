@@ -27,4 +27,24 @@ class CheckoutRequestTests {
         assertThat(request.toString()).contains("cardNumber=***").doesNotContain(SENTINEL)
                 .doesNotContain(SENTINEL.substring(0, 12));
     }
+
+    /**
+     * A coupon code is never logged (ROADMAP A9): shown as *** when one was
+     * sent, as null when none was, so a log still tells the two apart.
+     * Mutations: CheckoutRequest's toString with the code; with *** also for
+     * no code.
+     */
+    @Test
+    void toStringMasksTheCouponCode() {
+        String code = "SENTINEL-CODE-77";
+        CheckoutRequest withCode = new CheckoutRequest(
+                List.of(new CheckoutRequest.LineRequest(10L, 1L, Map.of())), code, SENTINEL,
+                new BigDecimal("2.50"), Map.of());
+        CheckoutRequest withoutCode = new CheckoutRequest(
+                List.of(new CheckoutRequest.LineRequest(10L, 1L, Map.of())), null, SENTINEL,
+                new BigDecimal("2.50"), Map.of());
+
+        assertThat(withCode.toString()).contains("couponCode=***").doesNotContain(code);
+        assertThat(withoutCode.toString()).contains("couponCode=null");
+    }
 }
