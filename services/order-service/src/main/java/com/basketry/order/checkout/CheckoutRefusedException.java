@@ -1,5 +1,6 @@
 package com.basketry.order.checkout;
 
+import com.basketry.order.downstream.CouponRefusedException;
 import java.math.BigDecimal;
 import java.util.List;
 
@@ -91,6 +92,28 @@ public abstract class CheckoutRefusedException extends RuntimeException {
 
         public BigDecimal total() {
             return total;
+        }
+    }
+
+    /**
+     * 409: promotion-service refused the coupon for this cart. Only one of its
+     * four reasons is ever passed on (PromotionClient maps any other answer to
+     * PROMOTION_UNAVAILABLE); the detail is fixed and never quotes the code.
+     */
+    public static class CouponRefused extends CheckoutRefusedException {
+
+        public static final String CODE = "COUPON_REFUSED";
+        static final String DETAIL = "The coupon cannot be used for this cart.";
+
+        private final CouponRefusedException.Reason reason;
+
+        CouponRefused(CouponRefusedException.Reason reason) {
+            super(CODE, DETAIL);
+            this.reason = reason;
+        }
+
+        public CouponRefusedException.Reason reason() {
+            return reason;
         }
     }
 

@@ -12,7 +12,7 @@ they talk to each other.
 | `inventory-service` | 8083 | Done (deployment items open) |
 | `payment-service` | 8084 | Done (deployment items open) |
 | `order-service` | 8085 | Done (deployment items open) |
-| `promotion-service` | 8086 | In progress: coupon rules, discount maths, `POST /internal/coupons/price` (ROADMAP A6), the coupon endpoints for the Merchant portal and Admin (A7), the `order.succeeded` listener and the usage count (A8) |
+| `promotion-service` | 8086 | In progress: coupon rules, discount maths, `POST /internal/coupons/price` (ROADMAP A6), the coupon endpoints for the Merchant portal and Admin (A7), the `order.succeeded` listener and the usage count (A8); order-service prices a checkout's coupon through it (A9); the end-to-end run with coupons (A10) is open |
 | `conversation-service` | 8087 | Not started |
 | `platform-service` | 8088 | Not started |
 
@@ -52,7 +52,7 @@ All seven services run without Kafka. promotion-service: pricing and the
 coupon endpoints still work, and its `order.succeeded` listener connects once
 the broker is back, then counts the orders it missed (it starts from its
 committed offset). order-service: a checkout is still accepted, and its
-requests wait in its outbox until the broker is back (a checkout does need identity-service, catalog-service and merchant-service: if
+requests wait in its outbox until the broker is back (a checkout does need identity-service, catalog-service and merchant-service, and promotion-service when it has a coupon: if
 one is down, it is refused with a 503 and nothing is stored). Its result
 listeners connect once the broker is back. An outage longer than the 2-minute
 deadline fails the orders it holds up: their unsent requests are cancelled and
@@ -302,11 +302,11 @@ Invoke-RestMethod -Method Post "http://localhost:8086/coupons/$($coupon.id)/deac
 The merchant sees only its own coupon (stored as `SPRING10`), Admin both.
 Creating `SPRING10` again, in any case, is a 409 `COUPON_CODE_TAKEN`; a merchant
 asking for a `PLATFORM` coupon is a 403. After the deactivation the coupon shows
-`active: false`, and checkout refuses its code as `COUPON_INACTIVE`. Every
-answer shows `usageCount`, the orders counted for the coupon from
-`order.succeeded`; it stays 0 here, as order-service sends no coupon until
-ROADMAP A9. Every answer is in DESIGN.md Section 3 and
-docs/contracts/coupon-admin.json.
+`active: false`, and checkout refuses its code as 409 `COUPON_REFUSED` with
+`reason` `COUPON_INACTIVE`. Every answer shows `usageCount`, the orders counted
+for the coupon from `order.succeeded` (with Kafka running, once a checkout with
+the code succeeds; "Checking out with a coupon" below). Every answer is in
+DESIGN.md Section 3 and docs/contracts/coupon-admin.json.
 
 ## Sending inventory-service a request by hand
 
@@ -408,7 +408,29 @@ Invoke-RestMethod "http://localhost:8085/orders?needsAttention=true" -Headers @{
 A refusal makes `Invoke-WebRequest` throw; read its problem detail with the
 `try` line of the catalog section above. A price changed since the cart was
 shown is a 409 `PRICE_CHANGED` with the current prices and total, and nothing
-is stored. The card `4000000000000010` declines (DESIGN.md Section 2,
+is stored.
+
+**Checking out with a coupon.** Start promotion-service too, with the same
+internal key, and let the tea shop create a 10% coupon (the merchant coupon
+of "Trying promotion-service's coupon endpoints by hand" above). Then add
+`couponCode` (any case; spaces at either end are dropped) and the discounted
+total:
+
+```
+$expiry = (Get-Date).ToUniversalTime().AddDays(30).ToString('yyyy-MM-ddTHH:mm:ssZ')
+Invoke-RestMethod -Method Post http://localhost:8086/coupons -Headers @{ Authorization = "Bearer $shop" } -ContentType 'application/json' -Body "{`"code`":`"TEA10`",`"scope`":`"MERCHANT`",`"discountType`":`"PERCENTAGE`",`"discountValue`":10,`"expiresAt`":`"$expiry`"}"
+$cart = @{ lines = @(@{ productId = $productId; quantity = 2 }); couponCode = 'tea10'; cardNumber = '4000000000000002'; expectedTotal = 8.10 } | ConvertTo-Json -Depth 3
+$order = Invoke-WebRequest -UseBasicParsing -Method Post http://localhost:8085/orders/checkout -Headers @{ Authorization = "Bearer $buyer"; 'Idempotency-Key' = 'my-coupon-order-0001' } -ContentType 'application/json' -Body $cart
+```
+
+The order shows `couponCode` `TEA10` and the shop's `discount` 0.90. The
+old total (9.00) is a 409 `PRICE_CHANGED` whose `total` is the discounted one,
+and an unknown, inactive or expired code, or another merchant's, is a 409
+`COUPON_REFUSED` with its `reason`. A coupon that covers a merchant's whole
+subtotal leaves it with no charge, and a fully comped order (`expectedTotal`
+0) still needs a valid card number, which is sent nowhere. A checkout without
+a coupon never calls promotion-service; one with a coupon while it is down is
+a 503 `PROMOTION_UNAVAILABLE`, and nothing is stored. The card `4000000000000010` declines (DESIGN.md Section 2,
 payment-service, has the table); a quantity above the stock fails the
 reservation; either way every charge taken is refunded, every reservation
 released, and the order ends `FAILED` (`FAILING` while that runs). Read the

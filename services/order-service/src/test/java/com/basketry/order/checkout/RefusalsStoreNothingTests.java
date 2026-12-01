@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import com.basketry.order.checkout.CheckoutCommand.CheckoutLine;
 import com.basketry.order.checkout.CheckoutRefusedException.BuyerRefused;
 import com.basketry.order.checkout.CheckoutRefusedException.CartNotPurchasable;
+import com.basketry.order.checkout.CheckoutRefusedException.CouponRefused;
+import com.basketry.order.downstream.CouponRefusedException;
 import com.basketry.order.checkout.CheckoutRefusedException.IdempotencyKeyReused;
 import com.basketry.order.checkout.CheckoutRefusedException.PriceChanged;
 import com.basketry.order.checkout.CheckoutRefusedException.Unavailable;
@@ -77,6 +79,34 @@ class RefusalsStoreNothingTests extends OrderServiceTestBase {
         assertThat(catchThrowableOfType(PriceChanged.class, () -> checkout(command("key-0001", "2.49", 10, 1))))
                 .isNotNull();
         assertThat(rowCounts()).isEqualTo(NOTHING);
+    }
+
+    /**
+     * A refused coupon and an unusable pricing answer store nothing, and a
+     * retry with the same key then runs again (here with a corrected code).
+     * Mutation: the order saved before the coupon is priced (written with no
+     * discount, then the discount looked up).
+     */
+    @Test
+    void aRefusedCouponOrAnUnavailablePromotionServiceStoresNothing() {
+        CheckoutCommand withCoupon = new CheckoutCommand("key-0001", List.of(new CheckoutLine(10L, 1L)), "SAVE-1",
+                CARD, new BigDecimal("1.50"));
+
+        assertThat(catchThrowableOfType(CouponRefused.class, () -> checkout(withCoupon)).reason())
+                .isEqualTo(CouponRefusedException.Reason.COUPON_NOT_FOUND);
+        assertThat(rowCounts()).isEqualTo(NOTHING);
+
+        services.givenCoupon("SAVE-1", java.util.Map.of(MERCHANT, "1.00"));
+        services.answer(FakeServices.PROMOTION, 500, "{}");
+        assertThat(catchThrowableOfType(Unavailable.class, () -> checkout(withCoupon)).code())
+                .isEqualTo("PROMOTION_UNAVAILABLE");
+        assertThat(rowCounts()).isEqualTo(NOTHING);
+
+        services.reset();
+        givenACart();
+        services.givenCoupon("SAVE-1", java.util.Map.of(MERCHANT, "1.00"));
+        assertThat(checkout(withCoupon).created()).isTrue();
+        assertThat(rowCounts()).isEqualTo(List.of(1, 1, 1, 2));
     }
 
     /**

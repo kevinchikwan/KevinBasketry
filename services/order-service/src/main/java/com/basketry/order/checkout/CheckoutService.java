@@ -58,7 +58,10 @@ import org.springframework.transaction.support.TransactionTemplate;
  *       stands, another body is IDEMPOTENCY_KEY_REUSED, and nothing below runs
  *       again;</li>
  *   <li>the internal key, then identity-service, catalog-service and
- *       merchant-service, the cart rules and the price;</li>
+ *       merchant-service, the cart rules, the coupon (promotion-service, only
+ *       when the body has one) and the price, in that order, so
+ *       CART_NOT_PURCHASABLE comes before COUPON_REFUSED, and COUPON_REFUSED
+ *       before PRICE_CHANGED;</li>
  *   <li>one transaction: the order, its legs and its requests in the outbox.</li>
  * </ol>
  *

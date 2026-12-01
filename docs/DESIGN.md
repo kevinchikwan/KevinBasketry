@@ -840,15 +840,28 @@ promotion-service). Its answer is checked before it is used:
   never sends for a valid call) or an invalid answer (a merchant missing or not
   sent, a discount negative, above that merchant's subtotal, or with more than
   2 decimal places, a field missing or wrongly typed) is 503
-  `PROMOTION_UNAVAILABLE`, logged as an ERROR and never guessed. Connect 2 s,
-  read 5 s, no retry inside the request, as for the other calls.
+  `PROMOTION_UNAVAILABLE`, never guessed: a timeout, a connection failure and
+  a 5xx are logged as a WARN (an outage), everything else as an ERROR (a bug
+  or a key mismatch). Connect 2 s, read 5 s, no retry inside the request, as
+  for the other calls, and no transaction is open during the call.
   The answer is read with the client's own strict reader (strict UTF-8, no
   repeated field, nothing after the object, numbers as BigDecimal), and at
   most 65,537 bytes of it: more than 64 KB is `PROMOTION_UNAVAILABLE`. No test
   can show that only 65,537 bytes are read, since reading the whole body and
   then refusing it gives the same answer, so the code reads with `readNBytes`.
 
-Either way nothing is stored. A merchant whose net comes to zero gets no
+Either way nothing is stored. A checkout without a coupon never calls
+promotion-service, so its outage blocks only checkouts with a coupon, and a
+replay is answered before the call (step 4). The refusals come in this order:
+`CART_NOT_PURCHASABLE` (promotion-service is not called), then
+`COUPON_REFUSED`, then `PRICE_CHANGED`, whose `total` is the discounted one:
+with no quote endpoint, that is how a buyer learns it. The order's discounts
+are the pricing answer's, stored on its legs and read back from them by the
+202, a replay, the GET and `order.succeeded` (`CouponOrderViewTests`;
+`RealPromotionServiceCheckoutTests` runs the real promotion-service). The code
+is masked (`***`) in the `toString` of the checkout command and of the buyer
+and Admin views, which Spring's web layer logs at TRACE: no log line holds it
+(`HttpCouponCodeLeakTests`). A merchant whose net comes to zero gets no
 charge leg but keeps its reservations (Section 2, promotion-service), so the
 coordinator never assumes every merchant has one; an order whose every
 merchant nets zero (fully comped) succeeds on its reservations alone.
@@ -1718,13 +1731,18 @@ account); identity-service never issues another, so any other is a 401.
     `productId` is a 400. `couponCode`: absent, `null`, or a string that,
     stripped (`String.strip()`), is only ASCII `A-Z a-z 0-9 _ -` and,
     upper-cased (`Locale.ROOT`), 4 to 32 characters (the rule of Section 2,
-    promotion-service, Codes); anything else is a 400, and the normalised code is what the
+    promotion-service, Codes); anything else, `""` and whitespace only
+    included, is a 400 whose violation states the rule, never the code, with no
+    `code` member, and the normalised code is what the
     fingerprint, promotion-service and the order see. `cardNumber`: a
     string of 12 to 19 ASCII digits (payment-service's rule, so a valid
-    checkout never sends a request it would dead-letter); still required for a
-    fully comped order, which sends it nowhere. `expectedTotal`: the
-    total the buyer was shown, a JSON number of 0 or more (0 only for a fully
-    comped order) with at most 2 decimal places, at most 9,999,999,999.99. No 400 ever quotes the card number.
+    checkout never sends a request it would dead-letter); still required and
+    checked for a fully comped order, which has no charge leg, so the card is
+    sent nowhere and stored nowhere. `expectedTotal`: the
+    total the buyer was shown, a JSON number of 0 or more with at most 2
+    decimal places, at most 9,999,999,999.99; 0 for a cart that is not fully
+    comped is 409 `PRICE_CHANGED` with the real total. No 400 ever quotes the
+    card number or the coupon code.
     *(A real system would send a tokenized payment-method reference, never a
     raw card number.)*
   - **202** with `Location: /orders/{reference}` and the order (the buyer's
@@ -1740,7 +1758,9 @@ account); identity-service never issues another, so any other is a 401.
     `CART_NOT_PURCHASABLE` with `lines: [{productId, reason}]` for every refused
     line (`NOT_FOUND`, `OWN_PRODUCT`, `INACTIVE`, `MERCHANT_INACTIVE`,
     `STOCK_ROW_UNAVAILABLE`); `COUPON_REFUSED` with `reason` (`COUPON_NOT_FOUND`,
-    `COUPON_INACTIVE`, `COUPON_EXPIRED`, `COUPON_NOT_APPLICABLE`);
+    `COUPON_INACTIVE`, `COUPON_EXPIRED`, `COUPON_NOT_APPLICABLE`; any other
+    409 from promotion-service is 503 `PROMOTION_UNAVAILABLE`), with the fixed
+    detail "The coupon cannot be used for this cart." that never quotes the code;
     `PRICE_CHANGED` with `lines: [{productId, unitPrice}]` and `total`, the
     current ones.
   - 503, nothing created: `IDENTITY_UNAVAILABLE`, `CATALOG_UNAVAILABLE`,

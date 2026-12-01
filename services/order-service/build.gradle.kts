@@ -45,6 +45,33 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
+// promotion-service's runtime classpath (its jar and its dependencies), for the
+// tests that run the real service in this test JVM, in a class loader of its
+// own (support/PromotionServiceInJvm): its application.yml and db/migration
+// never reach order-service's classpath.
+val promotionServiceRuntime: Configuration by configurations.creating {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+    attributes {
+        attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME))
+        attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category.LIBRARY))
+        attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements.JAR))
+        attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling.EXTERNAL))
+    }
+}
+
+dependencies {
+    promotionServiceRuntime(project(":promotion-service"))
+}
+
+tasks.withType<Test>().configureEach {
+    val promotionClasspath = promotionServiceRuntime
+    inputs.files(promotionClasspath).withNormalizer(ClasspathNormalizer::class).withPropertyName("promotionService")
+    jvmArgumentProviders.add(CommandLineArgumentProvider {
+        listOf("-Dbasketry.test.promotion-classpath=" + promotionClasspath.asPath)
+    })
+}
+
 // The default run: in-memory H2, an embedded broker and fake downstream services
 // over real HTTP, no Docker. Tests tagged "postgres" run only in postgresTest.
 tasks.test {

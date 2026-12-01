@@ -4,6 +4,7 @@ import com.basketry.order.auth.TokenCapabilities.InvalidTokenSubjectException;
 import com.basketry.order.checkout.CheckoutRefusedException;
 import com.basketry.order.checkout.CheckoutRefusedException.BuyerRefused;
 import com.basketry.order.checkout.CheckoutRefusedException.CartNotPurchasable;
+import com.basketry.order.checkout.CheckoutRefusedException.CouponRefused;
 import com.basketry.order.checkout.CheckoutRefusedException.IdempotencyKeyReused;
 import com.basketry.order.checkout.CheckoutRefusedException.PriceChanged;
 import com.basketry.order.checkout.InvalidCheckoutException;
@@ -50,15 +51,12 @@ class OrderExceptionHandler extends ResponseEntityExceptionHandler {
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, e.getMessage());
     }
 
-    /** 400 naming every broken rule; COUPONS_NOT_SUPPORTED when a coupon was sent. */
+    /** 400 naming every broken rule, with no code. */
     @ExceptionHandler(InvalidCheckoutException.class)
     ProblemDetail invalid(InvalidCheckoutException e) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST,
                 "The checkout breaks " + e.violations().size() + " rule(s).");
         problem.setProperty("violations", e.violations());
-        if (e.couponsNotSupported()) {
-            problem.setProperty("code", "COUPONS_NOT_SUPPORTED");
-        }
         return problem;
     }
 
@@ -69,6 +67,7 @@ class OrderExceptionHandler extends ResponseEntityExceptionHandler {
             case IdempotencyKeyReused reused -> HttpStatus.CONFLICT;
             case CartNotPurchasable cart -> HttpStatus.CONFLICT;
             case PriceChanged price -> HttpStatus.CONFLICT;
+            case CouponRefused coupon -> HttpStatus.CONFLICT;
             default -> HttpStatus.SERVICE_UNAVAILABLE;
         };
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, e.getMessage());
@@ -81,6 +80,9 @@ class OrderExceptionHandler extends ResponseEntityExceptionHandler {
             problem.setProperty("lines", price.lines().stream()
                     .map(line -> Map.of("productId", line.productId(), "unitPrice", line.unitPrice())).toList());
             problem.setProperty("total", price.total());
+        }
+        if (e instanceof CouponRefused coupon) {
+            problem.setProperty("reason", coupon.reason().name());
         }
         return problem;
     }

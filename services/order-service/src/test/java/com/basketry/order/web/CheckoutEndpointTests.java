@@ -1,5 +1,6 @@
 package com.basketry.order.web;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.matchesPattern;
@@ -178,14 +179,24 @@ class CheckoutEndpointTests extends WebTestBase {
                 .andExpect(content().string(not(containsString("492911730056"))));
     }
 
-    /** Mutation: the code left off a coupon 400. */
-    @Test
-    void aCouponIsCouponsNotSupported() throws Exception {
-        postCheckout(BUYER_JWT, "key-0001", "{\"lines\":[{\"productId\":10,\"quantity\":1}],\"couponCode\":\"SAVE\","
-                + "\"cardNumber\":\"" + CARD + "\",\"expectedTotal\":2.50}")
+    /**
+     * A code the rule refuses (here "" and a dotted one) is a 400 naming the
+     * rule, with no code member, never quoting the code, and promotion-service
+     * is never called. Replaces A8's 400 COUPONS_NOT_SUPPORTED. Mutation: the
+     * code member kept on a 400 with a coupon (COUPONS_NOT_SUPPORTED).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"", "SAVE.QUOTED"})
+    void aCodeTheRuleRefusesIsA400WithoutACode(String code) throws Exception {
+        givenTheStandardCart();
+        postCheckout(BUYER_JWT, "key-0001", "{\"lines\":[{\"productId\":10,\"quantity\":1}],\"couponCode\":\"" + code
+                + "\",\"cardNumber\":\"" + CARD + "\",\"expectedTotal\":2.50}")
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("COUPONS_NOT_SUPPORTED"))
-                .andExpect(jsonPath("$.violations", hasItem("couponCode: coupons are not supported yet.")));
+                .andExpect(jsonPath("$.code").doesNotExist())
+                .andExpect(jsonPath("$.violations", hasItem("couponCode must be 4 to 32 characters of A-Z, a-z, 0-9, _"
+                        + " and -, not counting spaces at either end.")))
+                .andExpect(content().string(not(containsString("QUOTED"))));
+        assertThat(services.calls(FakeServices.PROMOTION)).isEmpty();
     }
 
     /**

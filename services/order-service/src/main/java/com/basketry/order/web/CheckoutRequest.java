@@ -75,7 +75,7 @@ public record CheckoutRequest(List<LineRequest> lines,
         if (commandRules != null) {
             violations.addAll(commandRules.violations());
         }
-        throw new InvalidCheckoutException(violations, commandRules != null && commandRules.couponsNotSupported());
+        throw new InvalidCheckoutException(violations);
     }
 
     private static void unknown(String prefix, Map<String, Object> fields, List<String> violations) {

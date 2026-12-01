@@ -47,6 +47,14 @@ public final class OrderViews {
 
     public record BuyerOrder(String reference, OrderStatus status, BigDecimal totalAmount, String couponCode,
                              Instant createdAt, List<BuyerMerchant> merchants, List<BuyerLine> lines) {
+
+        /** The coupon code masked: Spring logs the returned object at TRACE (HttpCouponCodeLeakTests). */
+        @Override
+        public String toString() {
+            return "BuyerOrder[reference=" + reference + ", status=" + status + ", totalAmount=" + totalAmount
+                    + ", couponCode=" + masked(couponCode) + ", createdAt=" + createdAt + ", merchants=" + merchants
+                    + ", lines=" + lines + "]";
+        }
     }
 
     /** A comped merchant (no charge leg): amount 0.00, status and reasonCode null. */
@@ -76,6 +84,20 @@ public final class OrderViews {
                              BigDecimal totalAmount, String couponCode, Instant createdAt, Instant deadlineAt,
                              Instant decidedAt, Instant completedAt, List<AdminCharge> merchants,
                              List<AdminLine> lines) {
+
+        /** The coupon code masked, as in BuyerOrder. */
+        @Override
+        public String toString() {
+            return "AdminOrder[reference=" + reference + ", status=" + status + ", needsAttention=" + needsAttention
+                    + ", buyerAccountId=" + buyerAccountId + ", totalAmount=" + totalAmount + ", couponCode="
+                    + masked(couponCode) + ", createdAt=" + createdAt + ", deadlineAt=" + deadlineAt + ", decidedAt="
+                    + decidedAt + ", completedAt=" + completedAt + ", merchants=" + merchants + ", lines=" + lines
+                    + "]";
+        }
+    }
+
+    private static String masked(String couponCode) {
+        return couponCode == null ? "null" : "***";
     }
 
     public record AdminCharge(long merchantId, BigDecimal subtotal, BigDecimal discount, BigDecimal amount,

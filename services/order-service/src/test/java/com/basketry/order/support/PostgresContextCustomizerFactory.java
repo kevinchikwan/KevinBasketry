@@ -28,6 +28,11 @@ public class PostgresContextCustomizerFactory implements ContextCustomizerFactor
         return Boolean.getBoolean(ENABLED);
     }
 
+    /** The shared container, started on first use (postgresTest only). */
+    public static PostgreSQLContainer container() {
+        return SharedContainer.INSTANCE;
+    }
+
     @Override
     public ContextCustomizer createContextCustomizer(Class<?> testClass,
                                                      List<ContextConfigurationAttributes> configAttributes) {

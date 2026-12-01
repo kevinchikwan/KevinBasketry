@@ -6,6 +6,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.SortedMap;
+import java.util.TreeMap;
 
 /**
  * The money of one checkout (DESIGN.md Section 2, order-service, amounts and
@@ -40,7 +42,7 @@ public record Amounts(List<LineAmounts> lines, List<MerchantAmounts> charges, Bi
         List<LineAmounts> lineAmounts = new ArrayList<>();
         Map<Long, BigDecimal> subtotals = new LinkedHashMap<>();
         for (PricedLine line : lines) {
-            BigDecimal lineAmount = line.unitPrice().multiply(BigDecimal.valueOf(line.quantity())).setScale(2);
+            BigDecimal lineAmount = lineAmount(line);
             lineAmounts.add(new LineAmounts(line.productId(), line.merchantId(), line.productName(),
                     line.unitPrice(), line.quantity(), lineAmount));
             subtotals.merge(line.merchantId(), lineAmount, BigDecimal::add);
@@ -72,6 +74,22 @@ public record Amounts(List<LineAmounts> lines, List<MerchantAmounts> charges, Bi
             total = total.add(amount);
         }
         return new Amounts(List.copyOf(lineAmounts), List.copyOf(charges), total);
+    }
+
+    /**
+     * Each merchant's subtotal (the sum of its lines, scale 2), in merchantId
+     * order: what promotion-service prices a coupon on.
+     */
+    public static SortedMap<Long, BigDecimal> subtotals(List<PricedLine> lines) {
+        SortedMap<Long, BigDecimal> subtotals = new TreeMap<>();
+        for (PricedLine line : lines) {
+            subtotals.merge(line.merchantId(), lineAmount(line), BigDecimal::add);
+        }
+        return subtotals;
+    }
+
+    private static BigDecimal lineAmount(PricedLine line) {
+        return line.unitPrice().multiply(BigDecimal.valueOf(line.quantity())).setScale(2);
     }
 
     /** {@code amount x rate / 100}, HALF_UP, 2 decimal places. */

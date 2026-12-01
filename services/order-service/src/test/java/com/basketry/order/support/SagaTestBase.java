@@ -95,9 +95,9 @@ public abstract class SagaTestBase extends OrderServiceTestBase {
     /**
      * An order placed as checkout's last step places it (one transaction: the
      * order PENDING, its legs and lines, and its requests in the outbox), with
-     * the coupon code and each merchant's discount given here. Checkout cannot
-     * take a coupon until A9's last commit, so the coordinator's coupon tests
-     * start from here; every rate is 5.00.
+     * the coupon code and each merchant's discount given here, so the
+     * coordinator's coupon tests need no pricing; every rate is 5.00. Through
+     * the endpoint: CouponCheckoutTests and CouponOrderViewTests.
      *
      * @param discounts merchantId to discount, as promotion-service would answer
      */
@@ -107,12 +107,8 @@ public abstract class SagaTestBase extends OrderServiceTestBase {
                 .order().getId();
     }
 
-    /**
-     * As {@link #placedOrder}, with the Idempotency-Key and request fingerprint
-     * given, returning what placement wrote: the objects checkout answers a new
-     * order (202) from.
-     */
-    protected Placed placed(String key, String fingerprint, String couponCode, Map<Long, String> discounts,
+    /** As {@link #placedOrder}, with the Idempotency-Key and request fingerprint given; what placement wrote. */
+    private Placed placed(String key, String fingerprint, String couponCode, Map<Long, String> discounts,
                             PricedLine... cart) {
         Map<Long, BigDecimal> rates = new LinkedHashMap<>();
         Map<Long, BigDecimal> given = new LinkedHashMap<>();

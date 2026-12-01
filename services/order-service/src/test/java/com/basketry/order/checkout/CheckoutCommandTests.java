@@ -101,35 +101,68 @@ class CheckoutCommandTests {
     }
 
     /**
-     * Above 0, at most 2 decimal places (trailing zeros do not count), at most
-     * 9,999,999,999.99. Mutations: {@code scale()} without stripTrailingZeros
-     * (9.990 refused); {@code compareTo(MAX_TOTAL) >= 0}; {@code signum() < 0}.
+     * 0 or more (0 for a fully comped cart, A9), at most 2 decimal places
+     * (trailing zeros do not count), at most 9,999,999,999.99. Mutations:
+     * {@code scale()} without stripTrailingZeros (9.990 refused);
+     * {@code compareTo(MAX_TOTAL) >= 0}; {@code signum() <= 0} (0 refused, as
+     * before A9).
      */
     @Test
     void theExpectedTotalRules() {
         assertThat(command(KEY, lines(1, 1), null, CARD, "9.990").expectedTotal()).isEqualByComparingTo("9.99");
         assertThat(command(KEY, lines(1, 1), null, CARD, "9999999999.99").expectedTotal()).isNotNull();
-        for (String bad : new String[] {"0", "0.00", "-1.00", "0.001", "10000000000.00"}) {
-            assertThat(refused(KEY, lines(1, 1), null, CARD, bad)).as(bad).isNotNull();
+        assertThat(command(KEY, lines(1, 1), null, CARD, "0").expectedTotal()).isEqualByComparingTo("0");
+        assertThat(command(KEY, lines(1, 1), null, CARD, "0.00").expectedTotal()).isEqualByComparingTo("0");
+        for (String bad : new String[] {"-0.01", "-1.00", "0.001", "10000000000.00"}) {
+            assertThat(refused(KEY, lines(1, 1), null, CARD, bad).violations()).as(bad).containsExactly(
+                    "expectedTotal must be 0 or more, with at most 2 decimal places, at most 9999999999.99.");
         }
         assertThat(refused(KEY, lines(1, 1), null, CARD, null)).isNotNull();
     }
 
-    /** Mutation: the coupon check removed, or the flag left false. */
+    /**
+     * The code is normalised here, before the fingerprint: stripped and
+     * upper-cased, so " save10 " and "SAVE10" are one checkout. Absent is no
+     * coupon. Mutation: the code kept as typed.
+     */
     @Test
-    void aCouponIsRefusedAndFlagged() {
-        InvalidCheckoutException refused = refused(KEY, lines(1, 1), "SAVE10", CARD, "1.00");
+    void aCouponCodeIsNormalised() {
+        assertThat(command(KEY, lines(1, 1), " save-10_x ", CARD, "1.00").couponCode()).isEqualTo("SAVE-10_X");
+        assertThat(command(KEY, lines(1, 1), "SAVE10", CARD, "1.00").couponCode()).isEqualTo("SAVE10");
+        assertThat(command(KEY, lines(1, 1), null, CARD, "1.00").couponCode()).isNull();
+    }
 
-        assertThat(refused.couponsNotSupported()).isTrue();
-        assertThat(refused.violations()).containsExactly("couponCode: coupons are not supported yet.");
-        assertThat(refused(KEY, lines(1, 1), null, "1", "1.00").couponsNotSupported()).isFalse();
+    /**
+     * A code the rule refuses is a 400, "" and whitespace only included (never
+     * read as no coupon), and the violation never quotes it. Mutation: a
+     * blank code read as no coupon.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"", "   ", "\t", "ABC", "SAVE 10", "SAVE.10", "SAVE10!", "ſAVE10", "Ａ1234",
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456"})
+    void aCodeTheRuleRefusesIsA400ThatNeverQuotesIt(String code) {
+        InvalidCheckoutException refused = refused(KEY, lines(1, 1), code, CARD, "1.00");
+
+        assertThat(refused.violations()).containsExactly(
+                "couponCode must be 4 to 32 characters of A-Z, a-z, 0-9, _ and -, not counting spaces at either end.");
+        if (!code.isBlank()) {
+            assertThat(refused.getMessage()).doesNotContain(code.strip());
+        }
+    }
+
+    /** Mutation: the code shown in toString. */
+    @Test
+    void theCouponCodeIsMaskedInToString() {
+        assertThat(command(KEY, lines(1, 1), "SECRET-CODE-42", CARD, "1.00").toString())
+                .contains("couponCode=***").doesNotContain("SECRET");
+        assertThat(command(KEY, lines(1, 1), null, CARD, "1.00").toString()).contains("couponCode=null");
     }
 
     /** Every broken rule is named at once. Mutation: throw at the first violation. */
     @Test
     void everyBrokenRuleIsNamedAtOnce() {
         InvalidCheckoutException refused = refused("short", List.of(new CheckoutLine(1L, 0L), new CheckoutLine(1L, 1L)),
-                "SAVE10", "12", "0");
+                "x", "12", "-1");
 
         assertThat(refused.violations()).hasSize(6);
     }

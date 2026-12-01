@@ -3,42 +3,34 @@ package com.basketry.order.web;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
-import com.basketry.order.checkout.CheckoutCommand;
-import com.basketry.order.checkout.CheckoutCommand.CheckoutLine;
-import com.basketry.order.checkout.TestFingerprints;
-import com.basketry.order.config.FingerprintKey;
-import com.basketry.order.order.Amounts.PricedLine;
-import com.basketry.order.order.OrderPlacement.Placed;
 import com.basketry.order.outbox.OrderRequests;
 import com.basketry.order.support.TestTokens;
 import com.basketry.order.support.WebTestBase;
-import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.web.MockHttpServletResponse;
 
 /**
  * The views of an order with a coupon (DESIGN.md Section 3, order-service;
- * ROADMAP A9). Both carts name product 43 of merchant 5 first, then product
- * 42 of merchant 3, so the merchants are not in merchantId order:
+ * ROADMAP A9), placed through POST /orders/checkout with the fake
+ * promotion-service's discounts. Both carts name product 43 of merchant 5
+ * first, then product 42 of merchant 3, so the merchants are not in
+ * merchantId order:
  *
  * <ul>
- *   <li>partly comped: 42 at 25.50 and 43 at 0.01, discounts 19.99 and 0.01
- *       (the golden coupon event's figures): merchant 3 charged 5.51, merchant
- *       5 comped;</li>
- *   <li>fully comped: 42 at 2.00 and 43 at 3.00, both discounted in full.</li>
+ *   <li>partly comped (SAVE20): 42 at 25.50 and 43 at 0.01, discounts 19.99
+ *       and 0.01 (the golden coupon event's figures): merchant 3 charged 5.51,
+ *       merchant 5 comped;</li>
+ *   <li>fully comped (FREE100): 42 at 2.00 and 43 at 3.00, both discounted in
+ *       full, expectedTotal 0.</li>
  * </ul>
  *
- * <p>Checkout refuses a coupon until A9's last commit, so these orders are
- * placed as checkout's last step places them, and the 202 is the buyer view
- * of exactly the objects that step returns. The 200 replay is a real one over
- * HTTP: the order is stored with the fingerprint of a coupon-less request
- * with the same key, and a replay answers only from the stored rows.
+ * <p>The 202 is the first request's answer and the 200 the same request sent
+ * again (a replay prices nothing and answers from the stored rows).
  */
 class CouponOrderViewTests extends WebTestBase {
 
@@ -46,52 +38,54 @@ class CouponOrderViewTests extends WebTestBase {
     private static final long PRODUCT_42 = 42;
     private static final long PRODUCT_43 = 43;
     private static final String KEY = "key-coupon-0001";
-    private static final String REPLAY_BODY = "{\"lines\":[{\"productId\":43,\"quantity\":1},"
-            + "{\"productId\":42,\"quantity\":1}],\"cardNumber\":\"" + CARD + "\",\"expectedTotal\":1.00}";
     private static final Pattern MERCHANT_FIGURES = Pattern.compile(
             "\\{\"merchantId\":(\\d+),\"subtotal\":([0-9.]+),\"discount\":([0-9.]+),\"amount\":([0-9.]+)");
 
-    @Autowired
-    private FingerprintKey fingerprintKey;
-
-    private Placed partlyComped() {
-        return place("SAVE20", Map.of(MERCHANT, "19.99", COMPED_MERCHANT, "0.01"), "0.01", "25.50");
+    /** The 202's body, and the order it created. */
+    private record Placed(String created, String body, long id, String reference) {
     }
 
-    private Placed fullyComped() {
-        return place("FREE100", Map.of(MERCHANT, "2.00", COMPED_MERCHANT, "3.00"), "3.00", "2.00");
+    private Placed partlyComped() throws Exception {
+        return place("save20", Map.of(MERCHANT, "19.99", COMPED_MERCHANT, "0.01"), "0.01", "25.50", "5.51");
     }
 
-    private Placed place(String couponCode, Map<Long, String> discounts, String price43, String price42) {
-        CheckoutCommand replay = new CheckoutCommand(KEY,
-                List.of(new CheckoutLine(PRODUCT_43, 1L), new CheckoutLine(PRODUCT_42, 1L)), null, CARD,
-                new BigDecimal("1.00"));
-        return placed(KEY, TestFingerprints.of(fingerprintKey, replay), couponCode, discounts,
-                new PricedLine(PRODUCT_43, COMPED_MERCHANT, "Product 43", new BigDecimal(price43), 1),
-                new PricedLine(PRODUCT_42, MERCHANT, "Product 42", new BigDecimal(price42), 1));
+    private Placed fullyComped() throws Exception {
+        return place("free100", Map.of(MERCHANT, "2.00", COMPED_MERCHANT, "3.00"), "3.00", "2.00", "0");
     }
 
-    private String created(Placed placed) throws Exception {
-        return json.writeValueAsString(OrderViews.buyer(placed.order(), placed.charges(), placed.lines()));
+    private Placed place(String couponCode, Map<Long, String> discounts, String price43, String price42,
+                         String expectedTotal) throws Exception {
+        givenBuyer();
+        givenProduct(PRODUCT_42, MERCHANT, price42);
+        givenProduct(PRODUCT_43, COMPED_MERCHANT, price43);
+        givenMerchant(MERCHANT, "5.00");
+        givenMerchant(COMPED_MERCHANT, "5.00");
+        services.givenCoupon(couponCode.toUpperCase(java.util.Locale.ROOT), discounts);
+        String body = "{\"lines\":[{\"productId\":43,\"quantity\":1},{\"productId\":42,\"quantity\":1}],"
+                + "\"couponCode\":\"" + couponCode + "\",\"cardNumber\":\"" + CARD + "\",\"expectedTotal\":"
+                + expectedTotal + "}";
+        MockHttpServletResponse response = postCheckout(BUYER_JWT, KEY, body).andReturn().getResponse();
+        assertThat(response.getStatus()).isEqualTo(202);
+        var order = orders.findAll().getFirst();
+        return new Placed(response.getContentAsString(), body, order.getId(), order.getOrderReference());
     }
 
-    private String replayed() throws Exception {
-        MockHttpServletResponse response = postCheckout(BUYER_JWT, KEY, REPLAY_BODY).andReturn().getResponse();
+    private String replayed(Placed placed) throws Exception {
+        MockHttpServletResponse response = postCheckout(BUYER_JWT, KEY, placed.body()).andReturn().getResponse();
         assertThat(response.getStatus()).isEqualTo(200);
         return response.getContentAsString();
     }
 
     private String read(String token, Placed placed) throws Exception {
-        MockHttpServletResponse response = mvc.perform(bearer(get("/orders/{reference}",
-                placed.order().getOrderReference()), token)).andReturn().getResponse();
+        MockHttpServletResponse response = mvc.perform(bearer(get("/orders/{reference}", placed.reference()), token))
+                .andReturn().getResponse();
         assertThat(response.getStatus()).isEqualTo(200);
-        return response.getContentAsString().replace(placed.order().getOrderReference(), "REF");
+        return response.getContentAsString().replace(placed.reference(), "REF");
     }
 
     private String succeededEvent(Placed placed) {
-        return rows(placed.order().getId(), OrderRequests.SUCCEEDED_TOPIC).getFirst().getPayload();
+        return rows(placed.id(), OrderRequests.SUCCEEDED_TOPIC).getFirst().getPayload();
     }
-
     /** Each merchant's id, subtotal, discount and amount, as the JSON writes them, in the order given. */
     private static List<String> figures(String body) {
         List<String> merchants = new ArrayList<>();
@@ -112,11 +106,11 @@ class CouponOrderViewTests extends WebTestBase {
     @Test
     void aPartlyCompedOrderAgreesEverywhere() throws Exception {
         Placed placed = partlyComped();
-        long id = placed.order().getId();
+        long id = placed.id();
         List<String> expected = List.of("3 25.50 19.99 5.51", "5 0.01 0.01 0.00");
 
-        assertThat(figures(created(placed))).isEqualTo(expected);
-        assertThat(figures(replayed())).isEqualTo(expected);
+        assertThat(figures(placed.created())).isEqualTo(expected);
+        assertThat(figures(replayed(placed))).isEqualTo(expected);
         assertThat(figures(read(BUYER_JWT, placed))).isEqualTo(expected);
         reserved(id, PRODUCT_42);
         reserved(id, PRODUCT_43);
@@ -135,12 +129,12 @@ class CouponOrderViewTests extends WebTestBase {
     @Test
     void aFullyCompedOrderAgreesEverywhere() throws Exception {
         Placed placed = fullyComped();
-        long id = placed.order().getId();
+        long id = placed.id();
         List<String> expected = List.of("3 2.00 2.00 0.00", "5 3.00 3.00 0.00");
 
-        assertThat(placed.charges()).isEmpty();
-        assertThat(figures(created(placed))).isEqualTo(expected);
-        assertThat(figures(replayed())).isEqualTo(expected);
+        assertThat(charges.findByOrderIdOrderByMerchantIdAsc(id)).isEmpty();
+        assertThat(figures(placed.created())).isEqualTo(expected);
+        assertThat(figures(replayed(placed))).isEqualTo(expected);
         assertThat(figures(read(BUYER_JWT, placed))).isEqualTo(expected);
         reserved(id, PRODUCT_42);
         reserved(id, PRODUCT_43);

@@ -64,4 +64,25 @@ class DownstreamTimeoutTests extends OrderServiceTestBase {
         assertThat(Duration.between(start, Instant.now())).isLessThan(Duration.ofMillis(1800));
         assertThat(services.calls()).hasSize(4);
     }
+
+    /**
+     * A checkout whose coupon pricing times out is 503 PROMOTION_UNAVAILABLE,
+     * priced once, and stores nothing. Mutation: a retry of the pricing call
+     * inside the checkout (two calls).
+     */
+    @Test
+    void aCheckoutWhosePricingTimesOutIsUnavailableAndStoresNothing() {
+        givenBuyer();
+        givenProduct(10, MERCHANT, "2.50");
+        givenMerchant(MERCHANT, "5.00");
+        services.givenCoupon("SAVE-1", Map.of(MERCHANT, "1.00"));
+        services.answerAfter(FakeServices.PROMOTION, Duration.ofSeconds(2));
+
+        assertThat(catchThrowableOfType(com.basketry.order.checkout.CheckoutRefusedException.class,
+                () -> checkout(new com.basketry.order.checkout.CheckoutCommand("key-0001",
+                        List.of(new com.basketry.order.checkout.CheckoutCommand.CheckoutLine(10L, 1L)), "save-1", CARD,
+                        new BigDecimal("1.50")))).code()).isEqualTo("PROMOTION_UNAVAILABLE");
+        assertThat(services.calls(FakeServices.PROMOTION)).hasSize(1);
+        assertThat(rowCounts()).containsExactly(0, 0, 0, 0);
+    }
 }
