@@ -1729,8 +1729,8 @@ account); identity-service never issues another, so any other is a 401.
     raw card number.)*
   - **202** with `Location: /orders/{reference}` and the order (the buyer's
     view, below), in `PENDING`, for the first request. Its `merchants` are in
-    `merchantId` order, as in a replay and the GET; its `lines` are in the
-    cart's order (a replay and the GET list them by `productId`). The saga runs after the
+    `merchantId` order and its `lines` in `productId` order, as in a replay and
+    the GET. The saga runs after the
     answer; the Buyer app polls `GET /orders/{reference}`. `Location` is a
     relative URI: behind a gateway, the service cannot know its public host.
   - **200** with the same `Location` and the order **as it stands now** for a

@@ -11,6 +11,7 @@ import com.basketry.order.order.OrderStatus;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -20,7 +21,8 @@ import java.util.List;
  * <ul>
  *   <li>The buyer: the order, every merchant of the cart and every line,
  *       without commission, transactionRef or needsAttention. Each merchant
- *       has its subtotal, discount and amount, in merchantId order, built
+ *       has its subtotal, discount and amount, in merchantId order (the
+ *       lines in productId order), built
  *       from the stored rows only ({@link OrderMerchants}), so the 202, the
  *       replay, the GET and order.succeeded agree; a comped merchant (no
  *       charge leg) has amount 0.00 and no status or reasonCode. Leg states
@@ -36,6 +38,9 @@ import java.util.List;
  * </ul>
  */
 public final class OrderViews {
+
+    /** The buyer's lines by productId: the 202 (cart order in memory) as the replay and the GET (stored order). */
+    private static final Comparator<OrderLine> BY_PRODUCT = Comparator.comparingLong(OrderLine::getProductId);
 
     private OrderViews() {
     }
@@ -100,7 +105,7 @@ public final class OrderViews {
         return new BuyerOrder(order.getOrderReference(), order.getStatus(), order.getTotalAmount(),
                 order.getCouponCode(), order.getCreatedAt(),
                 OrderMerchants.of(charges, lines).stream().map(OrderViews::buyerMerchant).toList(),
-                lines.stream().map(line -> new BuyerLine(line.getProductId(), line.getMerchantId(),
+                lines.stream().sorted(BY_PRODUCT).map(line -> new BuyerLine(line.getProductId(), line.getMerchantId(),
                         line.getProductName(), line.getUnitPrice(), line.getQuantity(), line.getLineAmount(),
                         buyerStatus(line.getStatus()), line.getReasonCode())).toList());
     }

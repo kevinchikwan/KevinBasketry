@@ -14,11 +14,13 @@ import org.junit.jupiter.api.Test;
  *
  * <p>Pinned first on the code before A9's buyer view (7129e4e); A9 changed only
  * the buyer's merchants: subtotal and discount added to each, and the 202's
- * merchants in merchantId order, as the replay and the GET have them. Each
+ * merchants in merchantId order, as the replay and the GET have them; then
+ * (C4b, pinned on 1048a9d first) the 202's lines in productId order too. Each
  * test's mutation:
  *
  * <ul>
- *   <li>theNewOrder: the buyer's merchants in the cart's order;</li>
+ *   <li>theNewOrder: the buyer's merchants in the cart's order (C4); the
+ *       buyer's lines not sorted (C4b);</li>
  *   <li>theReplay: the replay's lines in reverse productId order;</li>
  *   <li>theBuyersRead: the buyer's discount without trailing zeros (0, not
  *       0.00, when there is none);</li>
@@ -42,10 +44,10 @@ class OrderViewAnswerTests extends WebTestBase {
     private static final String BUYER_LINE_20 = "{\"productId\":20,\"merchantId\":4,\"productName\":\"Product 20\","
             + "\"unitPrice\":1.25,\"quantity\":2,\"lineAmount\":2.50,\"status\":\"REQUESTED\",\"reasonCode\":null}";
 
-    /** The 202: the merchants in merchantId order, the lines still in the cart's order. */
+    /** The 202: the merchants in merchantId order and the lines in productId order, as stored. */
     private static final String CREATED = HEAD
             + "\"merchants\":[" + BUYER_MERCHANT_3 + "," + BUYER_MERCHANT_4 + "],"
-            + "\"lines\":[" + BUYER_LINE_20 + "," + BUYER_LINE_10 + "]}";
+            + "\"lines\":[" + BUYER_LINE_10 + "," + BUYER_LINE_20 + "]}";
 
     /** The 200 replay and the buyer's GET: the stored rows, merchants by id, lines by productId. */
     private static final String STORED = HEAD
