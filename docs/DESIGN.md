@@ -1766,9 +1766,10 @@ account); identity-service never issues another, so any other is a 401.
   - 503, nothing created: `IDENTITY_UNAVAILABLE`, `CATALOG_UNAVAILABLE`,
     `MERCHANT_UNAVAILABLE`, `PROMOTION_UNAVAILABLE` (also a discount that is
     negative, above its merchant's subtotal, or for a merchant missing; Section
-    2, order-service, Coupons) (a timeout, connection failure, 5xx, or a 401
-    meaning the API keys differ, logged as an ERROR; also any other status the
-    service never sends for a valid call, and an answer that cannot be read, such
+    2, order-service, Coupons) (a timeout, connection failure or 5xx, logged as
+    a WARN, an outage; a 401 meaning the API keys differ, logged as an ERROR;
+    also any other status the service never sends for a valid call, logged as an
+    ERROR, and an answer that cannot be read, such
     as a missing or wrongly typed field, an unknown stock-row status, a price
     with more than 2 decimal places or a rate outside 0.00 to 100.00, each logged
     as an ERROR and never guessed); connect 2 s, read 5 s, no retry inside the
