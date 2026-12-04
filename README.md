@@ -202,7 +202,9 @@ a lock removed or a state check widened, that the test must catch. The commit
 messages record which mutations were applied and that each was caught. The
 end-to-end scripts
 ([`scripts/`](scripts)) run the same paths against real processes and a real
-broker.
+broker. `scripts/e2e-coupons.ps1` was checked the same way, with sabotage runs:
+one deliberate bug in the main code per full run, each failing the run at the
+check named for it; the commit messages list them.
 
 ## Known limitations
 
