@@ -11,10 +11,9 @@ went through when another failed. Most of the work went into the failure
 paths: declines, missing stock, a service that stays down past the deadline,
 and a crash in the middle of an order.
 
-**Status:** 6 of the 9 services are built: identity, catalog, merchant,
-inventory, payment and order. Promotion is in progress: coupon pricing, the
-coupon endpoints and the usage count are built, and checkout prices a coupon
-through it; the end-to-end run with coupons (ROADMAP A10) is still open.
+**Status:** 7 of the 9 services are built: identity, catalog, merchant,
+inventory, payment, order and promotion (coupons: pricing, the coupon
+endpoints and the usage count, with checkout pricing a coupon through it).
 Conversation and platform are designed but not built. Of the three
 front-ends, only `buyer-web` is started
 (register, login). Kubernetes and AWS are not started. The status of each
@@ -164,6 +163,26 @@ Every command the script sends is a command of
 [`services/README.md`](services/README.md), so you can run the same steps by
 hand, starting at
 [Trying order-service by hand](services/README.md#trying-order-service-by-hand).
+
+Coupons have a run of their own, across all seven services (port 8086 free
+too), in about 6 minutes, with or without `-Postgres`:
+
+```
+powershell -ExecutionPolicy Bypass -File scripts\e2e-coupons.ps1
+```
+
+- a merchant coupon, and a platform coupon split over two merchants where the
+  cent left over goes to the larger remainder;
+- a fully comped order: nothing charged, its card number on no topic, the
+  coupon still counted;
+- each of the four refusals, and promotion-service stopped (503, nothing
+  stored) and started again;
+- the usage count: counted once when the order succeeds, not for a failed
+  order, and not again for a duplicate event;
+- a retry with the same key and the code in another case is the same order.
+
+Its steps are those of
+[Checking out with a coupon](services/README.md#trying-order-service-by-hand).
 
 ## Design decisions, and how each is proven
 

@@ -12,7 +12,7 @@ they talk to each other.
 | `inventory-service` | 8083 | Done (deployment items open) |
 | `payment-service` | 8084 | Done (deployment items open) |
 | `order-service` | 8085 | Done (deployment items open) |
-| `promotion-service` | 8086 | In progress: coupon rules, discount maths, `POST /internal/coupons/price` (ROADMAP A6), the coupon endpoints for the Merchant portal and Admin (A7), the `order.succeeded` listener and the usage count (A8); order-service prices a checkout's coupon through it (A9); the end-to-end run with coupons (A10) is open |
+| `promotion-service` | 8086 | Done (deployment items open): coupon rules, discount maths, `POST /internal/coupons/price`, the coupon endpoints for the Merchant portal and Admin, the `order.succeeded` listener and the usage count; order-service prices a checkout's coupon through it; `scripts/e2e-coupons.ps1` runs it end to end (ROADMAP A1 to A10) |
 | `conversation-service` | 8087 | Not started |
 | `platform-service` | 8088 | Not started |
 
@@ -430,7 +430,8 @@ and an unknown, inactive or expired code, or another merchant's, is a 409
 subtotal leaves it with no charge, and a fully comped order (`expectedTotal`
 0) still needs a valid card number, which is sent nowhere. A checkout without
 a coupon never calls promotion-service; one with a coupon while it is down is
-a 503 `PROMOTION_UNAVAILABLE`, and nothing is stored. The card `4000000000000010` declines (DESIGN.md Section 2,
+a 503 `PROMOTION_UNAVAILABLE`, and nothing is stored
+(`scripts/e2e-coupons.ps1`, below, runs each of these with real services). The card `4000000000000010` declines (DESIGN.md Section 2,
 payment-service, has the table); a quantity above the stock fails the
 reservation; either way every charge taken is refunded, every reservation
 released, and the order ends `FAILED` (`FAILING` while that runs). Read the
@@ -554,6 +555,7 @@ docker compose exec postgres psql -U payment payment
 docker compose exec postgres psql -U inventory inventory
 docker compose exec postgres psql -U catalog catalog
 docker compose exec postgres psql -U orders orders
+docker compose exec postgres psql -U promotion promotion
 ```
 
 Then for example `\dt`, `select * from account;`, `\q` to quit.
@@ -903,3 +905,70 @@ adds the two force-kills of order-service. It needs ports 8080 to 8085, 9092 and
 time), and exits with 6 if this README no longer has the exact commands it runs.
 A run takes about 6 minutes, 8 with `-Postgres` (measured: 339 s and 472 s, the jars already built; a fresh build adds about a minute).
 Its logs go to `build\e2e\order`.
+
+`scripts/e2e-coupons.ps1` runs coupons end to end across all seven services
+(promotion-service too). The commands it runs are this README's: the REST lines
+of "Trying catalog-service's REST API by hand", the lines of "Trying
+promotion-service's coupon endpoints by hand" that create, list (Admin's, with
+`size=100`) and deactivate coupons,
+"Checking out with a coupon" as shown (`TEA10` sent as `tea10`, key
+`my-coupon-order-0001`), the order and list lines, the consumer and producer
+lines (only the topic swapped), the consumer-group line (with `--group
+promotion-service`), and with `-Postgres` the psql lines of orders and
+promotion. Its scenarios, and what proves each:
+
+- **(a) A merchant coupon, one merchant:** `SUCCEEDED`; the buyer view and
+  `order.succeeded` show `couponCode` `TEA10` (exact case) and the discount 0.90
+  of 9.00; the leg is charged 8.10, commission 0.41; the old total 9.00 is a
+  409 `PRICE_CHANGED` with total 8.10.
+- **(b) A platform coupon over two merchants with a cent left over:**
+  `PLATFORM5` (FIXED 5.00) over 4.50 and 9.00 gives 1.67 and 3.33: the cent
+  goes to the larger remainder, here the smaller merchant. Charges 2.83 and
+  5.67 sum to the total 8.50; `order.succeeded` lists both merchants.
+- **(d) Each refusal through the real chain:** `COUPON_NOT_FOUND`,
+  `COUPON_NOT_APPLICABLE` (the other merchant's `SPRING10`), `COUPON_INACTIVE`
+  (after the deactivate line) and `COUPON_EXPIRED` (a coupon made to expire
+  30 s after setup, used once Admin's list shows it expired): each a 409
+  `COUPON_REFUSED` with the fixed detail, and nothing stored.
+- **(e) promotion-service stopped, then started:** a coupon checkout is 503
+  `PROMOTION_UNAVAILABLE` and nothing is stored; (a)'s key still replays as
+  200 (a replay never calls promotion-service); a checkout without a coupon is
+  202. After the restart (on H2 the coupons are created again first: the
+  in-memory database is wiped; with `-Postgres` they are still there), the key
+  that got the 503 gets 202 and a new order.
+- **(f) The usage count:** a coupon used first on an order the decline card
+  fails, then on one that succeeds: `usageCount` reaches 1 (read every second,
+  60 s at most, the reason printed), and once promotion-service's lag on
+  `order.succeeded` is 0 it is still exactly 1. The succeeded record produced
+  again, byte for byte, leaves it at 1.
+- **(c) A fully comped order** (`expectedTotal` 0): `SUCCEEDED`, no charge leg,
+  no charge request on the topic, `usageCount` 1; `order.succeeded` lists the
+  merchant with discount 4.50, amount 0.00, commission 0.00. Its card number is
+  in no record of any topic, no log and (`-Postgres`) no stored value.
+- **(g) A replay with a differently cased code:** (a)'s key with `' Tea10 '`
+  answers 200 and (a)'s order; with another code, 409
+  `IDEMPOTENCY_KEY_REUSED`.
+
+Last, `order.succeeded.promotion-service.DLT` is absent or empty, the lag is 0,
+and no log (and with `-Postgres` no stored value of orders or promotion) holds
+a card number, a key, a password or a bearer token of the run. It cannot show:
+a broker failover (one broker); coupons surviving a restart on H2; the exact
+expiry instant (the tests' clock); an invalid answer from promotion-service
+(the tests' fake); two first requests with one key at once, or two
+promotion-service consumers (the tests).
+
+```
+powershell -ExecutionPolicy Bypass -File scripts\e2e-coupons.ps1
+powershell -ExecutionPolicy Bypass -File scripts\e2e-coupons.ps1 -Postgres
+```
+
+`-Postgres` runs order-service and promotion-service on Postgres, each
+database with its own password made for the run
+(`BASKETRY_PROMOTION_DB_PASSWORD` among them). It needs ports 8080 to 8086,
+9092 and 6379 free (as for `e2e-order.ps1`), and stops with exit code 3,
+naming the process, if one is busy: it stops only processes it started. Below
+2 GB of free memory it stops with exit code 7. It uses its own Compose project
+(`basketry-e2e-coupons`), prints its run time at the end, and its logs go to
+`build\e2e\coupons`. A run takes about 6 minutes, with or without `-Postgres`
+(measured: 339 s and 320 s, the jars already built; a fresh build adds about a
+minute).
