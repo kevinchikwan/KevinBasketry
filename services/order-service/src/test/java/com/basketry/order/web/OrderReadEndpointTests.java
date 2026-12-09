@@ -133,6 +133,77 @@ class OrderReadEndpointTests extends WebTestBase {
         read(TestTokens.admin(), referenceOf(id)).andExpect(status().isOk());
     }
 
+    /**
+     * view=buyer (for conversation-service, which forwards the caller's token):
+     * the buyer view for the order's buyer, and a 404 for everyone else, also
+     * for a merchant with a line in it and for Admin, who would otherwise get
+     * their own view. Mutation: the parameter ignored (the merchant and Admin
+     * get 200).
+     */
+    @Test
+    void viewBuyerIsOnlyForTheOrdersBuyer() throws Exception {
+        long id = order();
+        String reference = referenceOf(id);
+        String missing = "ORD-AAAAAAAAAAAAAAAAAAAA";
+
+        mvc.perform(bearer(get("/orders/{reference}", reference).param("view", "buyer"), BUYER_JWT))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reference").value(reference))
+                .andExpect(jsonPath("$.merchants.length()").value(2))
+                .andExpect(jsonPath("$.buyerAccountId").doesNotExist());
+        for (String other : java.util.List.of(MERCHANT_JWT, TestTokens.admin(), TestTokens.buyer(99),
+                TestTokens.merchant(31, 77))) {
+            mvc.perform(bearer(get("/orders/{reference}", reference).param("view", "buyer"), other))
+                    .andExpect(status().isNotFound());
+        }
+        mvc.perform(bearer(get("/orders/{reference}", missing).param("view", "buyer"), BUYER_JWT))
+                .andExpect(status().isNotFound());
+        read(MERCHANT_JWT, reference).andExpect(status().isOk()).andExpect(jsonPath("$.charge").exists());
+        read(TestTokens.admin(), reference).andExpect(status().isOk());
+    }
+
+    /**
+     * view=buyer asks whether the caller is the buyer, whatever else the token
+     * holds: an Admin token whose account placed the order gets the buyer view.
+     * Mutation: Admin's view chosen before the buyer check.
+     */
+    @Test
+    void viewBuyerGivesTheBuyerViewEvenToAnAdminWhoIsTheBuyer() throws Exception {
+        long id = order();
+        String adminWhoIsTheBuyer = TestTokens.sign(Long.toString(BUYER), java.util.List.of("ADMIN", "BUYER"), null);
+
+        mvc.perform(bearer(get("/orders/{reference}", referenceOf(id)).param("view", "buyer"), adminWhoIsTheBuyer))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.needsAttention").doesNotExist())
+                .andExpect(jsonPath("$.buyerAccountId").doesNotExist());
+    }
+
+    /**
+     * Any other view value is a 400 for anyone, before the lookup (a missing
+     * order, someone else's). Only buyer is offered here. Mutations: the check
+     * after the lookup (404); any value accepted.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"merchant", "admin", "BUYER", "", "buyer,buyer", " buyer"})
+    void anyOtherViewIs400(String view) throws Exception {
+        long id = order();
+
+        mvc.perform(bearer(get("/orders/{reference}", referenceOf(id)).param("view", view), BUYER_JWT))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("view must be buyer."));
+        mvc.perform(bearer(get("/orders/{reference}", "ORD-AAAAAAAAAAAAAAAAAAAA").param("view", view),
+                TestTokens.buyer(99))).andExpect(status().isBadRequest());
+    }
+
+    /** A repeated view is a 400, not the first or the last one taken. Mutation: the first value taken. */
+    @Test
+    void aRepeatedViewIs400() throws Exception {
+        long id = order();
+
+        mvc.perform(bearer(get("/orders/{reference}", referenceOf(id)).param("view", "buyer", "buyer"), BUYER_JWT))
+                .andExpect(status().isBadRequest());
+    }
+
     /** A malformed reference is a 400 for anyone. Mutation: the format check removed (404). */
     @ParameterizedTest
     @ValueSource(strings = {"ORD-1", "ord-AAAAAAAAAAAAAAAAAAAA", "ORD-AAAAAAAAAAAAAAAAAAA1"})

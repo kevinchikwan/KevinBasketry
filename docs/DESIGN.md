@@ -42,7 +42,7 @@ the owning service's API):
 | `payment-service` | Deterministic authorization mock (card-number lookup table) | — (no outbound dependencies) |
 | `order-service` | Checkout orchestration, saga coordination (no cart state — cart is client-side) | `identity-service` (live buyer-active check at checkout), `catalog-service` (re-validation of every line), `merchant-service` (live status and commission rate), `promotion-service` (prices a coupon per merchant: `POST /internal/coupons/price`), publishes/consumes checkout events |
 | `promotion-service` | Coupons and their usage counts | serves `order-service` a coupon's discount per merchant (`POST /internal/coupons/price`); consumes `OrderSucceeded` events (the usage count) |
-| `conversation-service` | Order-scoped message threads | `order-service` (validating order/merchant references) |
+| `conversation-service` | Order-scoped message threads | `order-service` (`GET /orders/{reference}?view=buyer` with the caller's own bearer token, only when a buyer opens a thread: order-service decides the order is the caller's and lists its merchants) |
 | `platform-service` | Admin read-model: GMV, commission, order stats | consumes `OrderSucceeded` events (CQRS-style projection) |
 
 Synchronous (REST) vs asynchronous (Kafka event) is deliberately mixed:
@@ -1132,17 +1132,56 @@ applicable.
 
 ### conversation-service
 ```
-Thread
-  id (PK)
-  orderId, merchantId, buyerAccountId   -- references only
+Thread                          -- one per (orderReference, merchantId): unique constraint
+  id (PK)                       -- internal only; the API names a thread by its order and merchant
+  orderReference                -- order-service's ORD-…, the only order id its API shows; reference only; never changes
+  merchantId                    -- a merchant in that order; reference only; never changes
+  buyerAccountId                -- the opening token's sub, which order-service confirmed is the order's buyer; never changes
   status: OPEN | RESOLVED
+  messageCount                  -- at most 500 (THREAD_FULL); a CHECK backs it up
+  createdAt, lastMessageAt
+  resolvedAt: nullable          -- set by a resolve, cleared by the buyer message that reopens it
+  version                       -- optimistic lock: a resolve and a message never both win on stale state
 
 Message
-  id (PK)
+  id (PK)                       -- ascending in sending order; resolve's lastMessageId compares with it
   threadId (FK, same service/DB)
   senderType: BUYER | MERCHANT
-  body, sentAt
+  body                          -- 1 to 2,000 code points, stored stripped (rules in Section 3)
+  sentAt
 ```
+Port 8087, database `conversation`. No Kafka, no `/internal/**` endpoint, no
+Admin access (no requirement asks for it).
+
+- **References are checked once, by order-service.** When a buyer's first
+  message creates a thread, conversation-service calls `GET
+  /orders/{reference}?view=buyer` (Section 3, order-service) with the caller's
+  own bearer token. order-service answers the buyer view only to the order's
+  buyer (a 404 to anyone else, the order's merchants and Admin included), so
+  order-service decides who the buyer is and no internal endpoint or key is
+  needed. The thread is created only if the answer's `merchants` include the
+  path's `merchantId`. After that the stored references decide every check:
+  an order's buyer and merchants never change, and a merchant never buys its
+  own products (checkout's `OWN_PRODUCT`), so one account is never both the
+  buyer and a merchant of one order. The order's status does not matter: a
+  `FAILED` order may have threads (FR-B14's question about a declined line),
+  and so may a `PENDING` one (a delivery instruction). A deactivated
+  merchant's order may get a thread; the merchant reads it once reactivated
+  (its new tokens have no `MERCHANT` until then).
+- **order-service is called for nothing else.** Replies, resolves and every
+  read work while it is down; only opening a thread answers 503.
+- **Status.** Only the merchant resolves. A buyer message on a `RESOLVED`
+  thread reopens it (FR-M14); a merchant message never does. A resolve names
+  the newest message the merchant saw (`lastMessageId`); a **buyer** message
+  with a larger id makes it a 409 and nothing changes (a newer merchant
+  message does not block it), so a buyer's message is never resolved unseen.
+- **Two first messages at once** for the same order and merchant: the unique
+  constraint decides. The loser re-reads the thread in a new transaction and
+  appends its message; both messages are kept, and neither caller gets a 409.
+- **Indexes:** `thread (merchant_id, status)` for the open count,
+  `thread (merchant_id, last_message_at)` and `thread (buyer_account_id,
+  last_message_at)` for the lists, the unique `(order_reference,
+  merchant_id)` for one order's threads, and `message (thread_id, id)`.
 
 ### platform-service
 ```
@@ -1781,6 +1820,14 @@ account); identity-service never issues another, so any other is a 401.
   404 both for an order that does not exist and for one that is not theirs**,
   so it learns nothing about other orders; Admin gets 404 only for one that
   does not exist.
+  - `view=buyer` (optional; added for conversation-service, which forwards the
+    caller's own token with it, Section 2, conversation-service): the buyer
+    view if the caller's account placed the order, whatever else its token
+    holds, and **404 for anyone else**, a merchant with a line in it and Admin
+    included, as for a missing order. `buyer` is the only value: any other
+    (`merchant`, `BUYER`, an empty one, a repeated `view`) is a 400 for
+    anyone, checked with the reference before the order is looked up. Without
+    `view` the answer is as above. Pinned in `OrderReadEndpointTests`.
 - `GET /orders`. The same readers; paging as `GET /accounts` (`page` from 0,
   `size` 1..100, anything out of range a 400, a page past the end 200 with empty
   `content`), **newest first** (id descending). Every merchant token also has
@@ -1975,8 +2022,112 @@ account); identity-service never issues another, so any other is a 401.
     never logged at any level.
 
 **conversation-service**
-- `POST /orders/{reference}/threads/{merchantCode}/messages`
-- `PATCH /threads/{id}/resolve`
+FR-B14, FR-M13 to FR-M15 (ROADMAP B). Bearer tokens are verified as in
+inventory-service (identity-service's JWKS, 401 for a missing or bad token,
+503 when a token's key is not cached and the JWKS cannot be fetched). CORS for
+the portals' origins: GET and POST, `Authorization` and `Content-Type`,
+`Location` exposed, no credentials. Every error is a problem detail; a 404,
+409 or 503 a client may need to tell apart carries a `code`. The answers come
+in this order: 401 or 503 for the token, 400 for the path, the query and the
+body (every broken rule at once, never a value sent), 403 for the
+capability, then 404, 409 and 503.
+
+- **The caller.** On a thread path (`/orders/{reference}/threads/{merchantId}…`)
+  the caller is **the merchant** when its token has `MERCHANT` and a
+  `merchantId` claim equal to the path's, and otherwise **the buyer**, which
+  needs `BUYER` (else 403) and whose `sub` must be the thread's buyer. A token
+  with neither `BUYER` nor `MERCHANT` (Admin alone) is a 403 everywhere. A
+  403 is only ever about what the token holds, decided before any lookup, so
+  it never tells a thread exists.
+- **Not found.** A thread that does not exist and one that is not the caller's
+  are the same 404 `THREAD_NOT_FOUND`, as in order-service (a buyer's message
+  that would open a thread has its own one answer, below). A `reference` not
+  of order-service's form (`ORD-` + 20 base32 characters) and a `merchantId`
+  that is not a whole number above 0 are 400s.
+- **Paging** for every list, as `GET /accounts`: `page` from 0 (default 0),
+  `size` 1 to 100 (default 20), anything out of range or not a whole number a
+  400, a page past the end a 200 with empty `content`; answer `{content, page,
+  size, totalElements, totalPages}`.
+- **A thread** in every answer: `{orderReference, merchantId, status,
+  messageCount, createdAt, lastMessageAt, resolvedAt}`, plus `buyerAccountId`
+  (never an email) when the caller is the merchant. **A message**: `{id,
+  senderType, body, sentAt}`.
+
+Endpoints:
+- `POST /orders/{reference}/threads/{merchantId}/messages`, body
+  `{"body":"…"}` (FR-B14, FR-M13, FR-M14). The buyer: the first message opens
+  the thread, after order-service confirms the order is the caller's and has
+  that merchant (Section 2, conversation-service); a later one needs no call;
+  a message on a `RESOLVED` thread reopens it. The merchant: the thread must
+  exist (a merchant never opens one), and its message leaves the status as it
+  is. **201** with `Location: /orders/{reference}/threads/{merchantId}` and
+  `{thread, message: {id, senderType, sentAt}}` (the body is not echoed).
+  Refusals: 404 `ORDER_NOT_FOUND` (the buyer, for an order that does not
+  exist, is not theirs, or has a thread with another buyer: one answer, so
+  nothing is learned), 404 `MERCHANT_NOT_IN_ORDER`, 404 `THREAD_NOT_FOUND`
+  (the merchant), 409 `THREAD_FULL` (the thread has 500 messages), 503
+  `ORDER_UNAVAILABLE` (opening only, nothing stored). There is no
+  idempotency key: a retried send may store the message twice.
+- `POST /orders/{reference}/threads/{merchantId}/resolve`, body
+  `{"lastMessageId": n}` (a whole number above 0, the newest message the
+  merchant saw) (FR-M14). The merchant only; the buyer is a 403. 200 with the
+  thread, also when it was already resolved (a retry is safe). 409
+  `THREAD_HAS_NEW_MESSAGE` if the thread has a **buyer** message with a larger
+  id (a newer merchant message does not block it); nothing changes.
+- `GET /orders/{reference}/threads`: the caller's threads on that order, as
+  the union of those it opened as the buyer (by `sub`) and its own as a
+  merchant (by the token's `merchantId`, with `MERCHANT`), each item a thread
+  with `"role": "buyer"` or `"merchant"`; in `merchantId` order, paged. Built
+  from the token alone, with no order-service call, so an order that is not
+  the caller's (or does not exist) is a 200 with empty `content`, never a 404.
+- `GET /orders/{reference}/threads/{merchantId}`: the thread and `messages`,
+  a page of its messages oldest first (`id` ascending). 404
+  `THREAD_NOT_FOUND`.
+- `GET /threads?view=buyer|merchant&status=OPEN|RESOLVED|ALL` (the Buyer app's
+  and Merchant portal's lists): `view` buyer by default, merchant needs
+  `MERCHANT` (else 403); `status` `ALL` by default; any other value a 400.
+  Newest activity first (`lastMessageAt` descending, then `id` descending),
+  paged.
+- `GET /threads/summary` (FR-M15): `{"open": n}`, the merchant's threads that
+  are not `RESOLVED`. `MERCHANT` only, else 403. The Merchant portal's
+  dashboard reads it here, next to the sales figures; merchant-service is not
+  involved.
+- `GET /actuator/health` (and its probe groups) needs no token and shows no
+  details.
+
+- **The message body.** A JSON string (`null`, a number or an object is a
+  400). Refused, each as a 400 that names the rule and never quotes the body:
+  a NUL character, an unpaired surrogate (both possible as `\u` escapes;
+  PostgreSQL `text` cannot store NUL), and any other control character
+  (Unicode category Cc) except tab, line feed and carriage return. Then the
+  body is stripped (Java's `String.strip`: leading and trailing whitespace),
+  must be 1 to 2,000 **code points** (not UTF-16 units), and is stored
+  stripped, its inner line breaks kept as sent. Strict JSON as in
+  promotion-service: no scalar coercion, an unknown field a 400 that counts it
+  but never names it, a repeated field and anything after the object refused.
+  A request body over 32 KB is 413 `BODY_TOO_LARGE` (2,000 code points escaped
+  as `\uXXXX` pairs fit). The controller reads the body itself, so Jackson's
+  message, which quotes the input, never reaches a log or an answer.
+- **A body is plain text.** It is stored and answered exactly as accepted;
+  the front ends render it as text, never as HTML.
+- **order-service client** (opening a thread only): `GET
+  /orders/{reference}?view=buyer` with the caller's `Authorization` header as
+  it came, connect 2 s, read 5 s, no retry. 200 with a readable buyer view:
+  the thread is opened if its `merchants` include the path's `merchantId`,
+  else 404 `MERCHANT_NOT_IN_ORDER`; 404 is 404 `ORDER_NOT_FOUND`; 401 (the
+  token expired in between) is a 401; a 503, a refused connection or a
+  timeout is 503 `ORDER_UNAVAILABLE` with a WARN; any other status or an
+  answer that cannot be read is 503 `ORDER_UNAVAILABLE` with an ERROR, never
+  guessed.
+- **Logging.** A message body is personal data: it is in no log line at any
+  level. The forwarded bearer token is in no log line either, the HTTP
+  client's DEBUG and TRACE lines included (Spring's web client packages and
+  our own). `ConversationHttpLeakTests` checks, with Spring's web layer,
+  Spring Security, the HTTP client and our packages at TRACE, that a sentinel
+  body and the caller's bearer token appear in no log line and that the body
+  is in no refusal, on success (opening, a reply, a reopen, the reads) and on
+  failure (each 400, 404, 409, and order-service answering 404, 503 and
+  nonsense).
 
 **platform-service**
 - `GET /platform/stats` — GMV, commission, order counts

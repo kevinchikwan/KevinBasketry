@@ -57,17 +57,32 @@ public class OrderReadController {
      * the buyer view. A merchant with a line in it: the merchant view. Anyone
      * else: 404, as for a missing order, so nothing is learned about other
      * orders.
+     *
+     * <p>{@code view=buyer} (the only value offered; conversation-service
+     * forwards the caller's token with it): the buyer view for the order's
+     * buyer, whatever else the token holds, and 404 for everyone else, Admin
+     * and the order's merchants included. Any other value is a 400.
      */
     @GetMapping("/orders/{reference}")
     @Transactional(readOnly = true)
-    public Object get(@PathVariable String reference, @AuthenticationPrincipal Jwt jwt) {
+    public Object get(@PathVariable String reference, @RequestParam(required = false) String view,
+                      @AuthenticationPrincipal Jwt jwt) {
         if (!OrderReferences.FORMAT.matcher(reference).matches()) {
             throw new OrderWebExceptions.BadRequest("A reference is ORD- and 20 characters of A-Z and 2-7.");
+        }
+        if (view != null && !view.equals("buyer")) {
+            throw new OrderWebExceptions.BadRequest("view must be buyer.");
         }
         long accountId = TokenCapabilities.accountId(jwt);
         CustomerOrder order = orders.findByOrderReference(reference).orElseThrow(OrderWebExceptions.NotFound::new);
         List<MerchantCharge> orderCharges = charges.findByOrderIdOrderByMerchantIdAsc(order.getId());
         List<OrderLine> orderLines = lines.findByOrderIdOrderByProductIdAsc(order.getId());
+        if (view != null) {
+            if (order.getBuyerAccountId() != accountId) {
+                throw new OrderWebExceptions.NotFound();
+            }
+            return OrderViews.buyer(order, orderCharges, orderLines);
+        }
         if (TokenCapabilities.isAdmin(jwt)) {
             return OrderViews.admin(order, orderCharges, orderLines);
         }

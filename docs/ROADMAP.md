@@ -19,6 +19,7 @@ Status as of 25 Nov 2026. One checkbox per small commit; each should fit in a da
 - [x] A10 e2e: merchant coupon, platform coupon split, comped order; the -Postgres run needs BASKETRY_PROMOTION_DB_PASSWORD = New-Secret, as the other databases have (scripts/e2e-coupons.ps1: also the four refusals, promotion-service stopped and started, the usage count with a failed order and a duplicate event, and a replay with a differently cased code)
 
 ## B. conversation-service
+- [x] B1a Design answered: DESIGN updated (orderReference and merchantId as references, merchantId in the URL, the endpoints, body and logging rules); order-service's GET /orders/{reference}?view=buyer, the buyer view for the order's buyer only and a 404 for everyone else (OrderReadEndpointTests)
 - [ ] B1 Empty service, thread and message tables
 - [ ] B2 Open a thread and send a message
 - [ ] B3 Read a thread, resolve it
