@@ -1,0 +1,44 @@
+server:
+  # Fixed port map in services/README.md (checked by ApplicationFileTests).
+  port: 8087
+  tomcat:
+    # Off, as by default; stated so nobody turns it on to debug. Its patterns
+    # can log headers, and B2 forwards the caller's bearer token.
+    accesslog:
+      enabled: false
+
+spring:
+  application:
+    name: conversation-service
+
+  # Default: in-memory H2 in PostgreSQL mode, emptied on every restart, and
+  # kept while the service runs, even with no open connection (DB_CLOSE_DELAY;
+  # LocalDatabaseTests). The "postgres" profile (application-postgres.yml)
+  # keeps the data in PostgreSQL.
+  datasource:
+    url: jdbc:h2:mem:conversation;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1
+    username: sa
+    password: ""
+
+  # Flyway owns the schema: V1 has the thread and message tables (ROADMAP B1).
+  flyway:
+    locations: classpath:db/migration
+
+  # Errors are returned as RFC 9457 problem details, never as stack traces.
+  mvc:
+    problemdetails:
+      enabled: true
+    # Never log request details (parameters, headers: a bearer token): set
+    # explicitly, so the rule does not depend on a default. Message bodies are
+    # personal data (DESIGN.md Section 3, conversation-service, Logging).
+    log-request-details: false
+
+# The health endpoint only, with no details (no database or disk information).
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never

@@ -20,7 +20,7 @@ Status as of 25 Nov 2026. One checkbox per small commit; each should fit in a da
 
 ## B. conversation-service
 - [x] B1a Design answered: DESIGN updated (orderReference and merchantId as references, merchantId in the URL, the endpoints, body and logging rules); order-service's GET /orders/{reference}?view=buyer, the buyer view for the order's buyer only and a 404 for everyone else (OrderReadEndpointTests)
-- [ ] B1 Empty service, thread and message tables
+- [x] B1 Empty service, thread and message tables: module, port 8087, database conversation, Compose and README tables, health check, DB_CLOSE_DELAY=-1 (LocalDatabaseTests); Flyway V1 with the unique (order_reference, merchant_id), the CHECKs (ThreadTableTests, MessageTableTests) and the indexes (SchemaIndexTests, through JDBC metadata on both databases). No JPA or security yet: they come with B2's first endpoint
 - [ ] B2 Open a thread and send a message. Tests include: the answer order (401/503, then 403 from the token alone before the body is read, then 400, then 404/409/503), and an ADMIN-only token whose sub equals the order's buyer id is a 403 with no call to order-service
 - [ ] B3 Read a thread, resolve it
 - [ ] B4 Security: nobody else's thread is visible

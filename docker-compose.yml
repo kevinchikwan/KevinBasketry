@@ -99,6 +99,7 @@ services:
       BASKETRY_CATALOG_DB_PASSWORD: ${BASKETRY_CATALOG_DB_PASSWORD:-local-dev-only-catalog}
       BASKETRY_ORDER_DB_PASSWORD: ${BASKETRY_ORDER_DB_PASSWORD:-local-dev-only-orders}
       BASKETRY_PROMOTION_DB_PASSWORD: ${BASKETRY_PROMOTION_DB_PASSWORD:-local-dev-only-promotion}
+      BASKETRY_CONVERSATION_DB_PASSWORD: ${BASKETRY_CONVERSATION_DB_PASSWORD:-local-dev-only-conversation}
     healthcheck:
       # Over TCP on purpose: while the init script runs, Postgres listens only on
       # its socket, so a socket check could pass before the databases exist.

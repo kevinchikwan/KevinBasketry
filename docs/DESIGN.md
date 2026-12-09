@@ -1178,6 +1178,13 @@ Admin access (no requirement asks for it).
 - **Two first messages at once** for the same order and merchant: the unique
   constraint decides. The loser re-reads the thread in a new transaction and
   appends its message; both messages are kept, and neither caller gets a 409.
+- **V1's CHECKs** hold what the application always guarantees: the reference
+  in order-service's form (`ORD-` + 20 of A-Z and 2-7; the column is exactly
+  24), ids above 0, the two statuses, `resolvedAt` set exactly while
+  `RESOLVED`, `messageCount` 1 to 500, the two sender types, a body not empty.
+  The body's own rules (code points, NUL, surrogates, control characters) are
+  the application's: the column is `VARCHAR(4000)`, which H2 counts in UTF-16
+  units and PostgreSQL in characters, so 2,000 code points fit on both.
 - **Indexes:** `thread (merchant_id, status)` for the open count,
   `thread (merchant_id, last_message_at)` and `thread (buyer_account_id,
   last_message_at)` for the lists, the unique `(order_reference,

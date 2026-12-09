@@ -13,7 +13,7 @@ they talk to each other.
 | `payment-service` | 8084 | Done (deployment items open) |
 | `order-service` | 8085 | Done (deployment items open) |
 | `promotion-service` | 8086 | Done (deployment items open): coupon rules, discount maths, `POST /internal/coupons/price`, the coupon endpoints for the Merchant portal and Admin, the `order.succeeded` listener and the usage count; order-service prices a checkout's coupon through it; `scripts/e2e-coupons.ps1` runs it end to end (ROADMAP A1 to A10) |
-| `conversation-service` | 8087 | Not started |
+| `conversation-service` | 8087 | In progress: the empty service with the thread and message tables (ROADMAP B1); no endpoint yet but health |
 | `platform-service` | 8088 | Not started |
 
 Update this table's status column as each service is built — this file
@@ -48,7 +48,7 @@ missing, and catalog-service fills its cache again as listings are read. It runs
 with 64 MB and `volatile-lru`: when full, it evicts cached listing pages (they
 have a TTL) and never a stock counter (no TTL; DESIGN.md Section 7).
 
-All seven services run without Kafka. promotion-service: pricing and the
+All eight services run without Kafka (conversation-service never uses it). promotion-service: pricing and the
 coupon endpoints still work, and its `order.succeeded` listener connects once
 the broker is back, then counts the orders it missed (it starts from its
 committed offset). order-service: a checkout is still accepted, and its
@@ -498,15 +498,15 @@ the first start.
   ```
 
   After stopping `bootRun`, check that no JVM is still holding the port
-  (8080 to 8086); stop it if there is.
+  (8080 to 8087); stop it if there is.
 
 | Variable | Default (local only) | Used by |
 |---|---|---|
 | `BASKETRY_POSTGRES_HOST` | `localhost` | every service |
 | `BASKETRY_POSTGRES_PORT` | `5432` | Compose and every service |
-| `BASKETRY_DB_USERNAME` | `identity` / `merchant` / `payment` / `inventory` / `catalog` / `orders` / `promotion` | each service |
-| `BASKETRY_DB_PASSWORD` | `local-dev-only-identity` / `local-dev-only-merchant` / `local-dev-only-payment` / `local-dev-only-inventory` / `local-dev-only-catalog` / `local-dev-only-orders` / `local-dev-only-promotion` | each service |
-| `BASKETRY_IDENTITY_DB_PASSWORD`, `BASKETRY_MERCHANT_DB_PASSWORD`, `BASKETRY_PAYMENT_DB_PASSWORD`, `BASKETRY_INVENTORY_DB_PASSWORD`, `BASKETRY_CATALOG_DB_PASSWORD`, `BASKETRY_ORDER_DB_PASSWORD`, `BASKETRY_PROMOTION_DB_PASSWORD` | the same seven values | Compose's init script |
+| `BASKETRY_DB_USERNAME` | `identity` / `merchant` / `payment` / `inventory` / `catalog` / `orders` / `promotion` / `conversation` | each service |
+| `BASKETRY_DB_PASSWORD` | `local-dev-only-identity` / `local-dev-only-merchant` / `local-dev-only-payment` / `local-dev-only-inventory` / `local-dev-only-catalog` / `local-dev-only-orders` / `local-dev-only-promotion` / `local-dev-only-conversation` | each service |
+| `BASKETRY_IDENTITY_DB_PASSWORD`, `BASKETRY_MERCHANT_DB_PASSWORD`, `BASKETRY_PAYMENT_DB_PASSWORD`, `BASKETRY_INVENTORY_DB_PASSWORD`, `BASKETRY_CATALOG_DB_PASSWORD`, `BASKETRY_ORDER_DB_PASSWORD`, `BASKETRY_PROMOTION_DB_PASSWORD`, `BASKETRY_CONVERSATION_DB_PASSWORD` | the same eight values | Compose's init script |
 | `BASKETRY_POSTGRES_ADMIN_PASSWORD` | `local-dev-only-admin` (user `postgres`) | Compose |
 | `BASKETRY_REDIS_HOST` | `localhost` | inventory-service, catalog-service |
 | `BASKETRY_REDIS_PORT` | `6379` | Compose, inventory-service, catalog-service |
@@ -525,15 +525,15 @@ changing a Compose password, run `docker compose down -v`.
 
 **A Postgres volume older than a service's database** has no database or user
 for it, so that service cannot connect on Postgres. `payment`, `inventory`,
-`catalog`, `orders` (order-service's; `order` is an SQL keyword) and
-`promotion` were each added after the first volumes were made. Keeping all
+`catalog`, `orders` (order-service's; `order` is an SQL keyword),
+`promotion` and `conversation` were each added after the first volumes were made. Keeping all
 data, create whichever are missing in the running container, from PowerShell at
 the repo root; this does what the init script would have done, and skips a
 database that already exists (if you overrode a `BASKETRY_<NAME>_DB_PASSWORD`,
 use your password instead of the default):
 
 ```
-foreach ($name in 'payment', 'inventory', 'catalog', 'orders', 'promotion') {
+foreach ($name in 'payment', 'inventory', 'catalog', 'orders', 'promotion', 'conversation') {
     $exists = docker compose exec -T postgres psql -U postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '$name'"
     if ($exists -ne '1') {
         docker compose exec -T postgres psql -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE $name LOGIN PASSWORD 'local-dev-only-$name';" -c "CREATE DATABASE $name OWNER $name;" -c "REVOKE CONNECT, TEMPORARY ON DATABASE $name FROM PUBLIC;"
@@ -556,6 +556,7 @@ docker compose exec postgres psql -U inventory inventory
 docker compose exec postgres psql -U catalog catalog
 docker compose exec postgres psql -U orders orders
 docker compose exec postgres psql -U promotion promotion
+docker compose exec postgres psql -U conversation conversation
 ```
 
 Then for example `\dt`, `select * from account;`, `\q` to quit.
