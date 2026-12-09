@@ -1822,9 +1822,12 @@ account); identity-service never issues another, so any other is a 401.
   does not exist.
   - `view=buyer` (optional; added for conversation-service, which forwards the
     caller's own token with it, Section 2, conversation-service): the buyer
-    view if the caller's account placed the order, whatever else its token
-    holds, and **404 for anyone else**, a merchant with a line in it and Admin
-    included, as for a missing order. `buyer` is the only value: any other
+    view if the token's `sub` is the order's buyer, and **404 for anyone
+    else**, a merchant with a line in it and Admin included, as for a missing
+    order. Only `sub` is compared, so an Admin token whose `sub` happens to
+    equal the buyer's id (separate id sequences, Section 3, identity-service)
+    gets the buyer view: harmless here, since Admin may read the order, and
+    conversation-service refuses every Admin token before it calls. `buyer` is the only value: any other
     (`merchant`, `BUYER`, an empty one, a repeated `view`) is a 400 for
     anyone, checked with the reference before the order is looked up. Without
     `view` the answer is as above. Pinned in `OrderReadEndpointTests`.
@@ -2028,17 +2031,30 @@ inventory-service (identity-service's JWKS, 401 for a missing or bad token,
 the portals' origins: GET and POST, `Authorization` and `Content-Type`,
 `Location` exposed, no credentials. Every error is a problem detail; a 404,
 409 or 503 a client may need to tell apart carries a `code`. The answers come
-in this order: 401 or 503 for the token, 400 for the path, the query and the
-body (every broken rule at once, never a value sent), 403 for the
-capability, then 404, 409 and 503.
+in this order, as in promotion-service's coupon endpoints: 401 or 503 for the
+token; then 403 for what the token alone holds (with the path's
+`merchantId`), decided **before the body is read**, so the body of a caller
+who cannot use the endpoint is never read; then 400 for the path, the query
+and the body (every broken rule at once, never a value sent); then the
+lookups: 404, 409 and 503.
 
+- **The 403s**, each decided from the token alone: an Admin token (`["ADMIN"]`,
+  which never combines with another capability) on every endpoint but
+  `/actuator/health`; a token without `MERCHANT` (or without its `merchantId`
+  claim) on resolve, on `GET /threads/summary` and on `view=merchant`; and on
+  resolve, a token whose `merchantId` claim is not the path's `merchantId`
+  (the buyer, or another merchant), compared with the path as sent, so a
+  malformed one never matches. **An Admin token whose `sub` equals the order's
+  buyer id is a 403 like any other Admin token, before any call to
+  order-service:** `Account` and `AdminAccount` ids are separate sequences
+  that both start at 1 (Section 3, identity-service), so an admin's `sub` says
+  nothing about buyers, and order-service compares only `sub` for
+  `view=buyer`. A 403 never depends on a lookup, so it never tells a thread
+  or an order exists.
 - **The caller.** On a thread path (`/orders/{reference}/threads/{merchantId}…`)
   the caller is **the merchant** when its token has `MERCHANT` and a
-  `merchantId` claim equal to the path's, and otherwise **the buyer**, which
-  needs `BUYER` (else 403) and whose `sub` must be the thread's buyer. A token
-  with neither `BUYER` nor `MERCHANT` (Admin alone) is a 403 everywhere. A
-  403 is only ever about what the token holds, decided before any lookup, so
-  it never tells a thread exists.
+  `merchantId` claim equal to the path's, and otherwise **the buyer** (every
+  non-Admin token has `BUYER`), whose `sub` must be the thread's buyer.
 - **Not found.** A thread that does not exist and one that is not the caller's
   are the same 404 `THREAD_NOT_FOUND`, as in order-service (a buyer's message
   that would open a thread has its own one answer, below). A `reference` not
@@ -2050,7 +2066,8 @@ capability, then 404, 409 and 503.
   size, totalElements, totalPages}`.
 - **A thread** in every answer: `{orderReference, merchantId, status,
   messageCount, createdAt, lastMessageAt, resolvedAt}`, plus `buyerAccountId`
-  (never an email) when the caller is the merchant. **A message**: `{id,
+  (never an email) when the caller is the merchant, as order-service's
+  merchant view shows it. **A message**: `{id,
   senderType, body, sentAt}`.
 
 Endpoints:
@@ -2070,7 +2087,8 @@ Endpoints:
   idempotency key: a retried send may store the message twice.
 - `POST /orders/{reference}/threads/{merchantId}/resolve`, body
   `{"lastMessageId": n}` (a whole number above 0, the newest message the
-  merchant saw) (FR-M14). The merchant only; the buyer is a 403. 200 with the
+  merchant saw) (FR-M14). The merchant only; anyone else is a 403 before the
+  body is read. 200 with the
   thread, also when it was already resolved (a retry is safe). 409
   `THREAD_HAS_NEW_MESSAGE` if the thread has a **buyer** message with a larger
   id (a newer merchant message does not block it); nothing changes.
@@ -2126,7 +2144,8 @@ Endpoints:
   Spring Security, the HTTP client and our packages at TRACE, that a sentinel
   body and the caller's bearer token appear in no log line and that the body
   is in no refusal, on success (opening, a reply, a reopen, the reads) and on
-  failure (each 400, 404, 409, and order-service answering 404, 503 and
+  failure (each 403, whose body is never read; each 400, 404 and 409; and
+  order-service answering 404, 503 and
   nonsense).
 
 **platform-service**
