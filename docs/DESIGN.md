@@ -2040,7 +2040,9 @@ inventory-service (identity-service's JWKS, 401 for a missing or bad token,
 the portals' origins: GET and POST, `Authorization` and `Content-Type`,
 `Location` exposed, no credentials. Every error is a problem detail; a 404,
 409 or 503 a client may need to tell apart carries a `code`. The answers come
-in this order, as in promotion-service's coupon endpoints: 401 or 503 for the
+in this order, the same as promotion-service's coupon endpoints except that
+every 403 is decided before the body is read (promotion-service decides a
+merchant's scope and merchant id after the 400s): 401 or 503 for the
 token; then 403 for what the token alone holds (with the path's
 `merchantId`), decided **before the body is read**, so the body of a caller
 who cannot use the endpoint is never read; then 400 for the path, the query

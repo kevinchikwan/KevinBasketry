@@ -75,12 +75,19 @@ class ThreadTableTests extends ConversationServiceTestBase {
         }
     }
 
-    /** The column holds exactly a reference. Mutation: {@code VARCHAR(25)} (refused by the CHECK instead). */
+    /**
+     * The column holds exactly a reference: one more character, and a full
+     * reference with a trailing newline (25 characters, the value an anchored
+     * {@code $} on H2 would let through), are refused by the column. Mutation:
+     * {@code VARCHAR(25)} (refused by the CHECK instead).
+     */
     @Test
     void aLongerReferenceDoesNotFitTheColumn() {
-        assertThatThrownBy(() -> insert(REFERENCE + "A", 3, 12, "OPEN", 1, null))
-                .isInstanceOf(DataIntegrityViolationException.class)
-                .hasMessageNotContaining("ck_thread_order_reference");
+        for (String reference : new String[] {REFERENCE + "A", REFERENCE + "\n"}) {
+            assertThatThrownBy(() -> insert(reference, 3, 12, "OPEN", 1, null))
+                    .isInstanceOf(DataIntegrityViolationException.class)
+                    .hasMessageNotContaining("ck_thread_order_reference");
+        }
     }
 
     /** Mutations: {@code merchant_id >= 0}; {@code buyer_account_id >= 0}. */
