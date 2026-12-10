@@ -5,6 +5,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.basketry.conversation.support.ConversationServiceTestBase;
+import com.basketry.conversation.support.TestTokens;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -12,9 +13,8 @@ import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * No endpoint yet: the only one is health, with no details, and nothing else
- * of actuator is reachable. A copy of promotion-service's at A2; with Spring
- * Security (B2) any other path becomes a 401 and this test changes with it.
+ * The only actuator endpoint is health, with no details and no token needed;
+ * every other is a 401 without a token and a 404 with one (not exposed).
  */
 @AutoConfigureMockMvc
 class ActuatorTests extends ConversationServiceTestBase {
@@ -24,7 +24,8 @@ class ActuatorTests extends ConversationServiceTestBase {
 
     /**
      * Strict: a "components" or "details" member (database, disk) would fail it.
-     * Mutation: {@code show-details: always}.
+     * Mutations: {@code show-details: always}; health no longer permitted
+     * without a token (401).
      */
     @Test
     void healthIsUpAndShowsNoDetails() throws Exception {
@@ -32,13 +33,17 @@ class ActuatorTests extends ConversationServiceTestBase {
                 .andExpect(status().isOk())
                 .andExpect(content().json("{\"status\":\"UP\",\"groups\":[\"liveness\",\"readiness\"]}",
                         JsonCompareMode.STRICT));
+        mvc.perform(get("/actuator/health/readiness")).andExpect(status().isOk());
     }
 
     /** Mutation: {@code exposure.include: "*"}. */
     @Test
     void noOtherActuatorEndpointIsExposed() throws Exception {
+        String token = TestTokens.buyer(12);
         for (String endpoint : new String[] {"env", "heapdump", "configprops", "beans", "loggers", "mappings"}) {
-            mvc.perform(get("/actuator/" + endpoint)).andExpect(status().isNotFound());
+            mvc.perform(get("/actuator/" + endpoint)).andExpect(status().isUnauthorized());
+            mvc.perform(get("/actuator/" + endpoint).header("Authorization", "Bearer " + token))
+                    .andExpect(status().isNotFound());
         }
     }
 }

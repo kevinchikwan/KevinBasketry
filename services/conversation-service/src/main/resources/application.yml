@@ -3,7 +3,8 @@ server:
   port: 8087
   tomcat:
     # Off, as by default; stated so nobody turns it on to debug. Its patterns
-    # can log headers, and B2 forwards the caller's bearer token.
+    # can log headers, and a buyer's first message forwards the caller's bearer
+    # token to order-service.
     accesslog:
       enabled: false
 
@@ -20,7 +21,19 @@ spring:
     username: sa
     password: ""
 
-  # Flyway owns the schema: V1 has the thread and message tables (ROADMAP B1).
+  # Flyway owns the schema; Hibernate only checks that the entities match it.
+  # SQL is never printed to standard out (it bypasses the logging levels), and
+  # never formatted or coloured for a console (ApplicationFileTests).
+  jpa:
+    open-in-view: false
+    show-sql: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        format_sql: false
+        highlight_sql: false
+
   flyway:
     locations: classpath:db/migration
 
@@ -33,6 +46,21 @@ spring:
     # personal data (DESIGN.md Section 3, conversation-service, Logging).
     log-request-details: false
 
+# A message body is personal data and in no log line (DESIGN.md Section 3,
+# conversation-service, Logging). These loggers print SQL parameter values or
+# whole entities (a body included) at DEBUG or TRACE, so they are held here,
+# whatever level a debugging session gives their packages. The database's own
+# error text can quote a failing row, body included (PostgreSQL's "Failing row
+# contains"), and Hibernate logs it as an ERROR: that logger is off, and the
+# service logs only the exception's class (ConversationExceptionHandler).
+logging:
+  level:
+    org.hibernate.orm.jdbc.bind: INFO
+    org.hibernate.orm.jdbc.extract: INFO
+    org.hibernate.internal.util.EntityPrinter: INFO
+    org.springframework.jdbc.core.StatementCreatorUtils: INFO
+    org.hibernate.engine.jdbc.spi.SqlExceptionHelper: "OFF"
+
 # The health endpoint only, with no details (no database or disk information).
 management:
   endpoints:
@@ -42,3 +70,21 @@ management:
   endpoint:
     health:
       show-details: never
+
+basketry:
+  cors:
+    # Vite's default dev-server port. Widen this (comma-separated) once the Buyer
+    # app and the Merchant portal exist (DESIGN.md Section 1).
+    allowed-origins: http://localhost:5173
+  identity:
+    # identity-service's JWKS, for verifying bearer tokens.
+    base-url: ${BASKETRY_IDENTITY_URL:http://localhost:8080}
+    connect-timeout: 2s
+    read-timeout: 5s
+  order:
+    # order-service: GET /orders/{reference}?view=buyer, only when a buyer's
+    # first message opens a thread. The caller's bearer token goes here and
+    # nowhere else, so this comes from configuration only.
+    base-url: ${BASKETRY_ORDER_URL:http://localhost:8085}
+    connect-timeout: 2s
+    read-timeout: 5s

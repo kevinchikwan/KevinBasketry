@@ -15,17 +15,20 @@ repositories {
     mavenCentral()
 }
 
-// Only what the empty service uses (ROADMAP B1): the health endpoint and the
-// schema. JPA, security (the bearer token) and the order-service client come
-// with the first endpoint (B2). No Kafka, ever (DESIGN.md Section 2,
-// conversation-service).
+// No Kafka, ever (DESIGN.md Section 2, conversation-service).
 dependencies {
     implementation(platform(SpringBootPlugin.BOM_COORDINATES))
     testImplementation(platform(SpringBootPlugin.BOM_COORDINATES))
 
-    // The web server, for the health endpoint.
+    // The web server, and RestClient for order-service.
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
+    implementation("org.springframework.boot:spring-boot-starter-security")
+    // Bearer-token authentication: verifies identity-service's RS256 tokens against its JWKS endpoint.
+    implementation("org.springframework.security:spring-security-oauth2-resource-server")
+    implementation("org.springframework.security:spring-security-oauth2-jose")
     implementation("org.springframework.boot:spring-boot-starter-actuator")
+    // Threads and messages (Flyway owns the schema; Hibernate only validates it).
+    implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     // Flyway owns the schema (DESIGN.md Section 7); the starter brings JDBC and Hikari.
     implementation("org.springframework.boot:spring-boot-starter-flyway")
     // In-memory H2 by default; PostgreSQL with the "postgres" profile (DESIGN.md Section 7).

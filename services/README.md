@@ -13,7 +13,7 @@ they talk to each other.
 | `payment-service` | 8084 | Done (deployment items open) |
 | `order-service` | 8085 | Done (deployment items open) |
 | `promotion-service` | 8086 | Done (deployment items open): coupon rules, discount maths, `POST /internal/coupons/price`, the coupon endpoints for the Merchant portal and Admin, the `order.succeeded` listener and the usage count; order-service prices a checkout's coupon through it; `scripts/e2e-coupons.ps1` runs it end to end (ROADMAP A1 to A10) |
-| `conversation-service` | 8087 | In progress: the empty service with the thread and message tables (ROADMAP B1); no endpoint yet but health |
+| `conversation-service` | 8087 | In progress: the thread and message tables (ROADMAP B1), bearer tokens, JPA and the order-service client (B2); no endpoint yet but health |
 | `platform-service` | 8088 | Not started |
 
 Update this table's status column as each service is built — this file
@@ -515,6 +515,7 @@ the first start.
 | `BASKETRY_CATALOG_URL` | `http://localhost:8081` | order-service |
 | `BASKETRY_MERCHANT_URL` | `http://localhost:8082` | order-service |
 | `BASKETRY_PROMOTION_URL` | `http://localhost:8086` | order-service (only a checkout with a coupon calls it) |
+| `BASKETRY_ORDER_URL` | `http://localhost:8085` | conversation-service (only a buyer's first message on a thread calls it, with the buyer's own bearer token) |
 | `BASKETRY_ORDER_FINGERPRINT_KEY` | none: unset, every checkout is refused (503) | order-service (at least 32 characters, like the internal key) |
 
 The defaults are for local development only, and a service logs a WARN at
