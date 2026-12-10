@@ -67,11 +67,16 @@ class ApplicationFileTests {
     }
 
     /**
-     * The loggers that print a parameter value, a read value or a whole entity
-     * (a message body) at DEBUG or TRACE are held at INFO, and Hibernate's SQL
-     * error logger, which prints the database's error text (PostgreSQL's
-     * "Failing row contains (...)"), is off. Mutations: the bind logger at
-     * TRACE; EntityPrinter's line removed; SqlExceptionHelper at ERROR.
+     * The loggers that print a message body at some level are held, whatever
+     * level a debugging session gives their packages: SQL parameter values,
+     * read values and whole entities (org.hibernate.orm.core, Hibernate 7's
+     * entity printer) at INFO; the database's error text, which can quote the
+     * failing row (Hibernate 7's org.hibernate.orm.jdbc.error), off; Spring's
+     * rollback lines, which print the exception's message, at INFO. The leak
+     * tests (ConversationHttpLeakTests, UnexpectedErrorTests) show they hold.
+     * Mutations: the bind logger at TRACE; the org.hibernate.orm.core line
+     * removed; org.hibernate.orm.jdbc.error at WARN; the
+     * org.springframework.transaction line removed; DataSourceUtils at DEBUG.
      */
     @Test
     void loggersThatPrintValuesAreHeld() {
@@ -79,12 +84,16 @@ class ApplicationFileTests {
 
         assertThat(application.getProperty("logging.level.org.hibernate.orm.jdbc.bind")).isEqualTo("INFO");
         assertThat(application.getProperty("logging.level.org.hibernate.orm.jdbc.extract")).isEqualTo("INFO");
-        assertThat(application.getProperty("logging.level.org.hibernate.internal.util.EntityPrinter"))
-                .isEqualTo("INFO");
+        assertThat(application.getProperty("logging.level.org.hibernate.orm.core")).isEqualTo("INFO");
         assertThat(application.getProperty("logging.level.org.springframework.jdbc.core.StatementCreatorUtils"))
                 .isEqualTo("INFO");
-        assertThat(application.getProperty("logging.level.org.hibernate.engine.jdbc.spi.SqlExceptionHelper"))
-                .isEqualTo("OFF");
+        assertThat(application.getProperty("logging.level.org.hibernate.orm.jdbc.error")).isEqualTo("OFF");
+        assertThat(application.getProperty("logging.level.org.springframework.transaction")).isEqualTo("INFO");
+        assertThat(application.getProperty("logging.level.org.springframework.jdbc.datasource.DataSourceUtils"))
+                .isEqualTo("INFO");
+        // Names that Hibernate 7 no longer logs under: a pin on them would hold nothing.
+        assertThat(application.getProperty("logging.level.org.hibernate.engine.jdbc.spi.SqlExceptionHelper")).isNull();
+        assertThat(application.getProperty("logging.level.org.hibernate.internal.util.EntityPrinter")).isNull();
     }
 
     /**

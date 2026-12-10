@@ -47,19 +47,30 @@ spring:
     log-request-details: false
 
 # A message body is personal data and in no log line (DESIGN.md Section 3,
-# conversation-service, Logging). These loggers print SQL parameter values or
-# whole entities (a body included) at DEBUG or TRACE, so they are held here,
-# whatever level a debugging session gives their packages. The database's own
-# error text can quote a failing row, body included (PostgreSQL's "Failing row
-# contains"), and Hibernate logs it as an ERROR: that logger is off, and the
-# service logs only the exception's class (ConversationExceptionHandler).
+# conversation-service, Logging). These loggers print a body at some level, so
+# they are held here, whatever level a debugging session gives their packages
+# (a setting for the exact name below still overrides it):
+# - SQL parameter values (bind, StatementCreatorUtils) and read values
+#   (extract) at TRACE;
+# - each flushed entity with all its values at DEBUG (org.hibernate.orm.core,
+#   Hibernate 7's name for the old EntityPrinter);
+# - the database's error text, which can quote the failing row (PostgreSQL's
+#   "Failing row contains (..., body, ...)"), at WARN on
+#   org.hibernate.orm.jdbc.error (Hibernate 7; not SqlExceptionHelper): off;
+# - a rolled-back exception with its message, the same database text, at DEBUG
+#   or TRACE (Spring's TransactionTemplate, TransactionInterceptor and
+#   DataSourceUtils). The cost: Spring's transaction debugging is not available
+#   in this service unless this line is removed.
+# The service itself logs only the exception's class (MessageController).
 logging:
   level:
     org.hibernate.orm.jdbc.bind: INFO
     org.hibernate.orm.jdbc.extract: INFO
-    org.hibernate.internal.util.EntityPrinter: INFO
+    org.hibernate.orm.core: INFO
     org.springframework.jdbc.core.StatementCreatorUtils: INFO
-    org.hibernate.engine.jdbc.spi.SqlExceptionHelper: "OFF"
+    org.hibernate.orm.jdbc.error: "OFF"
+    org.springframework.transaction: INFO
+    org.springframework.jdbc.datasource.DataSourceUtils: INFO
 
 # The health endpoint only, with no details (no database or disk information).
 management:

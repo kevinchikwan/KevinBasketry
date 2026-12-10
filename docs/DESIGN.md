@@ -2158,6 +2158,23 @@ Endpoints:
   failure (each 403, whose body is never read; each 400, 404 and 409; and
   order-service answering 404, 503 and
   nonsense).
+- **Held loggers.** Some loggers print a body at a level a debugging session
+  might turn on, so application.yml holds them whatever level their packages
+  are given (only a setting for the exact name overrides it;
+  `ApplicationFileTests`): at TRACE Hibernate's `org.hibernate.orm.jdbc.bind`
+  and `extract` and Spring's `StatementCreatorUtils` print SQL parameter
+  values, and at DEBUG `org.hibernate.orm.core` (Hibernate 7's entity printer)
+  prints each flushed entity with its values: all held at INFO. Hibernate 7
+  logs the database's error text at WARN on `org.hibernate.orm.jdbc.error`
+  (not `SqlExceptionHelper`, whose pin held nothing until it was corrected),
+  and on PostgreSQL that text quotes the failing row ("Failing row contains
+  (..., body, ...)"): off. Spring's `TransactionTemplate`,
+  `TransactionInterceptor` (both under `org.springframework.transaction`) and
+  `DataSourceUtils` print a rolled-back exception's message, the same text, at
+  DEBUG or TRACE: held at INFO. **The cost:** Spring's transaction debugging
+  (begin, commit and rollback lines) is not available in this service without
+  removing that line, and a database error is diagnosed from the exception's
+  class in the log and by reproducing it, never from its text.
 
 **platform-service**
 - `GET /platform/stats` — GMV, commission, order counts
