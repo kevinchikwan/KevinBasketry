@@ -163,18 +163,38 @@ class OrderReadEndpointTests extends WebTestBase {
     }
 
     /**
-     * view=buyer asks whether the caller is the buyer, whatever else the token
-     * holds: an Admin token whose account placed the order gets the buyer view.
-     * Mutation: Admin's view chosen before the buyer check.
+     * view=buyer needs BUYER: an Admin token (ADMIN only, as identity-service
+     * issues it) whose sub equals the buyer's id is a 404 like any other, as
+     * admin ids are a separate sequence. Without view the same token reads the
+     * order as Admin. Mutation: the BUYER check removed (200, the buyer view).
      */
     @Test
-    void viewBuyerGivesTheBuyerViewEvenToAnAdminWhoIsTheBuyer() throws Exception {
+    void viewBuyerIsA404ForAnAdminTokenWhoseSubIsTheBuyersId() throws Exception {
         long id = order();
-        String adminWhoIsTheBuyer = TestTokens.sign(Long.toString(BUYER), java.util.List.of("ADMIN", "BUYER"), null);
+        String adminWithTheBuyersId = TestTokens.sign(Long.toString(BUYER), java.util.List.of("ADMIN"), null);
 
-        mvc.perform(bearer(get("/orders/{reference}", referenceOf(id)).param("view", "buyer"), adminWhoIsTheBuyer))
+        mvc.perform(bearer(get("/orders/{reference}", referenceOf(id)).param("view", "buyer"), adminWithTheBuyersId))
+                .andExpect(status().isNotFound());
+        read(adminWithTheBuyersId, referenceOf(id))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.needsAttention").doesNotExist())
+                .andExpect(jsonPath("$.needsAttention").exists());
+    }
+
+    /**
+     * A merchant's token is also a buyer's (BUYER and MERCHANT): its account
+     * that placed the order gets the buyer view with view=buyer, even when its
+     * merchant has a line in the order. Mutation: the check asking for BUYER
+     * alone (404).
+     */
+    @Test
+    void viewBuyerGivesTheBuyerViewToAMerchantTokenWhoseAccountIsTheBuyer() throws Exception {
+        long id = order();
+        String merchantWhoIsTheBuyer = TestTokens.merchant(BUYER, MERCHANT);
+
+        mvc.perform(bearer(get("/orders/{reference}", referenceOf(id)).param("view", "buyer"), merchantWhoIsTheBuyer))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.merchants.length()").value(2))
+                .andExpect(jsonPath("$.charge").doesNotExist())
                 .andExpect(jsonPath("$.buyerAccountId").doesNotExist());
     }
 

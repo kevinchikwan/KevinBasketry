@@ -1829,12 +1829,14 @@ account); identity-service never issues another, so any other is a 401.
   does not exist.
   - `view=buyer` (optional; added for conversation-service, which forwards the
     caller's own token with it, Section 2, conversation-service): the buyer
-    view if the token's `sub` is the order's buyer, and **404 for anyone
-    else**, a merchant with a line in it and Admin included, as for a missing
-    order. Only `sub` is compared, so an Admin token whose `sub` happens to
-    equal the buyer's id (separate id sequences, Section 3, identity-service)
-    gets the buyer view: harmless here, since Admin may read the order, and
-    conversation-service refuses every Admin token before it calls. `buyer` is the only value: any other
+    view if the token has `BUYER` and its `sub` is the order's buyer (a
+    merchant's token, `BUYER` and `MERCHANT`, whose account placed the order
+    included), and **404 for anyone else**, a merchant with a line in it and
+    Admin included, as for a missing order. An Admin token (`ADMIN` only) is a
+    404 whatever its `sub`, also one equal to the buyer's id: `Account` and
+    `AdminAccount` ids are separate sequences (Section 3, identity-service), so
+    an admin's `sub` says nothing about buyers. Without `view` that token still
+    reads the order as Admin. `buyer` is the only value: any other
     (`merchant`, `BUYER`, an empty one, a repeated `view`) is a 400 for
     anyone, checked with the reference before the order is looked up. Without
     `view` the answer is as above. Pinned in `OrderReadEndpointTests`.
@@ -2055,8 +2057,8 @@ lookups: 404, 409 and 503.
   buyer id is a 403 like any other Admin token, before any call to
   order-service:** `Account` and `AdminAccount` ids are separate sequences
   that both start at 1 (Section 3, identity-service), so an admin's `sub` says
-  nothing about buyers, and order-service compares only `sub` for
-  `view=buyer`. A 403 never depends on a lookup, so it never tells a thread
+  nothing about buyers (order-service's `view=buyer` also answers 404 to an
+  Admin token, whatever its `sub`). A 403 never depends on a lookup, so it never tells a thread
   or an order exists.
 - **The caller.** On a thread path (`/orders/{reference}/threads/{merchantId}…`)
   the caller is **the merchant** when its token has `MERCHANT` and a

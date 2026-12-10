@@ -59,9 +59,11 @@ public class OrderReadController {
      * orders.
      *
      * <p>{@code view=buyer} (the only value offered; conversation-service
-     * forwards the caller's token with it): the buyer view for the order's
-     * buyer, whatever else the token holds, and 404 for everyone else, Admin
-     * and the order's merchants included. Any other value is a 400.
+     * forwards the caller's token with it): the buyer view for a token with
+     * BUYER whose sub is the order's buyer (MERCHANT besides is fine), and 404
+     * for everyone else, Admin and the order's merchants included. An
+     * ADMIN-only token is a 404 whatever its sub: admin ids are a separate
+     * sequence, so its sub says nothing about buyers. Any other value is a 400.
      */
     @GetMapping("/orders/{reference}")
     @Transactional(readOnly = true)
@@ -78,7 +80,7 @@ public class OrderReadController {
         List<MerchantCharge> orderCharges = charges.findByOrderIdOrderByMerchantIdAsc(order.getId());
         List<OrderLine> orderLines = lines.findByOrderIdOrderByProductIdAsc(order.getId());
         if (view != null) {
-            if (order.getBuyerAccountId() != accountId) {
+            if (!TokenCapabilities.isBuyer(jwt) || order.getBuyerAccountId() != accountId) {
                 throw new OrderWebExceptions.NotFound();
             }
             return OrderViews.buyer(order, orderCharges, orderLines);
