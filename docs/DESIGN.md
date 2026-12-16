@@ -2043,11 +2043,16 @@ the portals' origins: GET and POST, `Authorization` and `Content-Type`,
 in this order, the same as promotion-service's coupon endpoints except that
 every 403 is decided before the body is read (promotion-service decides a
 merchant's scope and merchant id after the 400s): 401 or 503 for the
-token; then 403 for what the token alone holds (with the path's
-`merchantId`), decided **before the body is read**, so the body of a caller
-who cannot use the endpoint is never read; then 400 for the path, the query
-and the body (every broken rule at once, never a value sent); then the
-lookups: 404, 409 and 503.
+token (a `sub` that is not a whole number above 0 is a 401 too); then 403 for
+what the token alone holds (with the path's `merchantId`), decided **before
+the body is read**, so the body of a caller who cannot use the endpoint is
+never read; then, on an endpoint with a body, 415 for a body that is not
+`application/json` (or `application/*+json`) in UTF-8 and 413 for one over
+its limit; then 400 for the path, the query and the body (every broken rule
+at once, never a value sent); then the lookups: 404, 409 and 503. Anything
+unexpected (a database error, a bug) is a 500 with no detail, and only the
+exception's class is logged, never its message or cause: a database's error
+text can quote a failing row, message body included.
 
 - **The 403s**, each decided from the token alone: an Admin token (`["ADMIN"]`,
   which never combines with another capability) on every endpoint but
@@ -2055,7 +2060,9 @@ lookups: 404, 409 and 503.
   claim) on resolve, on `GET /threads/summary` and on `view=merchant`; and on
   resolve, a token whose `merchantId` claim is not the path's `merchantId`
   (the buyer, or another merchant), compared with the path as sent, so a
-  malformed one never matches. **An Admin token whose `sub` equals the order's
+  malformed one never matches; on sending a message, a token that is neither
+  the thread's merchant nor has `BUYER` (identity-service issues no such
+  token). **An Admin token whose `sub` equals the order's
   buyer id is a 403 like any other Admin token, before any call to
   order-service:** `Account` and `AdminAccount` ids are separate sequences
   that both start at 1 (Section 3, identity-service), so an admin's `sub` says
@@ -2095,14 +2102,25 @@ Endpoints:
   nothing is learned), 404 `MERCHANT_NOT_IN_ORDER`, 404 `THREAD_NOT_FOUND`
   (the merchant), 409 `THREAD_FULL` (the thread has 500 messages), 503
   `ORDER_UNAVAILABLE` (opening only, nothing stored). There is no
-  idempotency key: a retried send may store the message twice.
+  idempotency key: a retried send may store the message twice. Every message
+  is added under the thread's row lock (`SELECT ... FOR UPDATE`, 5 s lock
+  timeout), in one transaction: the 500 limit, the message, the count, the
+  last message time and a buyer's reopen; its id is taken under that lock, so
+  within a thread the ids ascend in the order the messages were stored, as
+  resolve's `lastMessageId` needs. The order-service call is made with no
+  transaction open. Two first messages at once (two tabs) both call
+  order-service and both insert the thread: the unique constraint lets one in,
+  and the other's message is added to that thread in a new transaction (its
+  first is rolled back), so both get 201 and both messages are stored.
 - `POST /orders/{reference}/threads/{merchantId}/resolve`, body
   `{"lastMessageId": n}` (a whole number above 0, the newest message the
   merchant saw) (FR-M14). The merchant only; anyone else is a 403 before the
   body is read. 200 with the
   thread, also when it was already resolved (a retry is safe). 409
   `THREAD_HAS_NEW_MESSAGE` if the thread has a **buyer** message with a larger
-  id (a newer merchant message does not block it); nothing changes.
+  id (a newer merchant message does not block it); nothing changes. Resolve
+  (B3) takes the same row lock as a send, so a buyer message cannot be stored
+  between its check and its update.
 - `GET /orders/{reference}/threads`: the caller's threads on that order, as
   the union of those it opened as the buyer (by `sub`) and its own as a
   merchant (by the token's `merchantId`, with `MERCHANT`), each item a thread
@@ -2134,11 +2152,15 @@ Endpoints:
   stripped, its inner line breaks kept as sent. Strict JSON as in
   promotion-service: no scalar coercion, an unknown field a 400 that counts it
   but never names it, a repeated field and anything after the object refused.
-  A request body over 32 KB is 413 `BODY_TOO_LARGE` (2,000 code points escaped
-  as `\uXXXX` pairs fit). The controller reads the body itself, so Jackson's
+  A request body over 32 KB is 413 `BODY_TOO_LARGE`, counted by the bytes read
+  (chunked too) and decided after the 403s and the 415 (2,000 code points
+  escaped as `\uXXXX` pairs fit); the connection is then closed. Bytes that
+  are not UTF-8 (raw surrogate bytes included) are a 400. The controller reads the body itself, so Jackson's
   message, which quotes the input, never reaches a log or an answer.
 - **A body is plain text.** It is stored and answered exactly as accepted;
-  the front ends render it as text, never as HTML.
+  the front ends render it as text, never as HTML. Format characters (Unicode
+  Cf: the bidi overrides, zero-width joiners) are allowed, so a front end must
+  render a body as plain text in its own isolated direction (ROADMAP F).
 - **order-service client** (opening a thread only): `GET
   /orders/{reference}?view=buyer` with the caller's `Authorization` header as
   it came, connect 2 s, read 5 s, no retry. 200 with a readable buyer view:
@@ -2147,7 +2169,14 @@ Endpoints:
   token expired in between) is a 401; a 503, a refused connection or a
   timeout is 503 `ORDER_UNAVAILABLE` with a WARN; any other status or an
   answer that cannot be read is 503 `ORDER_UNAVAILABLE` with an ERROR, never
-  guessed.
+  guessed. A readable answer is strict JSON in UTF-8, at most 256 KB (the
+  largest buyer view is about 65 KB), the order asked for, with at least one
+  merchant, each `merchantId` a whole number above 0. The reference is checked
+  against order-service's form before it goes into the URL; the base URL comes
+  from configuration only (`BASKETRY_ORDER_URL`) and is checked at startup;
+  redirects are never followed, so the token goes to that host only. A log
+  line names the status, the broken rule or the exception classes, never the
+  token, a URL or the answer.
 - **Logging.** A message body is personal data: it is in no log line at any
   level. The forwarded bearer token is in no log line either, the HTTP
   client's DEBUG and TRACE lines included (Spring's web client packages and
