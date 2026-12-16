@@ -13,7 +13,7 @@ they talk to each other.
 | `payment-service` | 8084 | Done (deployment items open) |
 | `order-service` | 8085 | Done (deployment items open) |
 | `promotion-service` | 8086 | Done (deployment items open): coupon rules, discount maths, `POST /internal/coupons/price`, the coupon endpoints for the Merchant portal and Admin, the `order.succeeded` listener and the usage count; order-service prices a checkout's coupon through it; `scripts/e2e-coupons.ps1` runs it end to end (ROADMAP A1 to A10) |
-| `conversation-service` | 8087 | In progress: the thread and message tables (ROADMAP B1), bearer tokens, JPA and the order-service client (B2); no endpoint yet but health |
+| `conversation-service` | 8087 | In progress: the thread and message tables (ROADMAP B1); `POST /orders/{reference}/threads/{merchantId}/messages`, which opens a thread on a buyer's first message after asking order-service, with no message body in any log line (B2); reading and resolving a thread are next (B3) |
 | `platform-service` | 8088 | Not started |
 
 Update this table's status column as each service is built — this file

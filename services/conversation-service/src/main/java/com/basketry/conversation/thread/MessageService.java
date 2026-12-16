@@ -108,6 +108,7 @@ public class MessageService {
         Message message = messages.save(new Message(thread.getId(), sender, body, sentAt));
         thread.messageAdded(sender, sentAt);
         threads.flush();
+        log.debug("Message {} added to thread {} by the {}", message.getId(), thread.getId(), sender);
         return new Sent(thread, message);
     }
 
@@ -117,6 +118,7 @@ public class MessageService {
         ConversationThread thread = threads.saveAndFlush(
                 ConversationThread.openedBy(reference, merchantId, accountId, sentAt));
         Message message = messages.saveAndFlush(new Message(thread.getId(), SenderType.BUYER, body, sentAt));
+        log.debug("Thread {} opened with message {}", thread.getId(), message.getId());
         return new Sent(thread, message);
     }
 

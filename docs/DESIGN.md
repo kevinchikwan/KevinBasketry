@@ -2183,10 +2183,21 @@ Endpoints:
   our own). `ConversationHttpLeakTests` checks, with Spring's web layer,
   Spring Security, the HTTP client and our packages at TRACE, that a sentinel
   body and the caller's bearer token appear in no log line and that the body
-  is in no refusal, on success (opening, a reply, a reopen, the reads) and on
-  failure (each 403, whose body is never read; each 400, 404 and 409; and
-  order-service answering 404, 503 and
-  nonsense).
+  is in no refusal, on success (opening, a reply, a merchant's reply, a reopen)
+  and on failure (each 401 and 403, whose body is never read; the 415; the 413,
+  chunked too; each 400, 404 and 409; and order-service answering 404, 401,
+  503, 500 and nonsense), with Tomcat (`org.apache.catalina`) and the
+  persistence layer (Hibernate, Spring's ORM and JDBC) at DEBUG. Every logger
+  it turns up must have logged a line, so an empty capture cannot pass.
+  `UnexpectedErrorTests` has the database refuse a row with a sentinel body in
+  flight (a CHECK added for the test), and the repository throw an exception
+  whose message holds the body (H2's error text never holds the row): a 500
+  with no detail, and the body in no log line, on H2 and on PostgreSQL. On
+  PostgreSQL only, the refused row is also checked with the ROOT logger at TRACE
+  (`RefusedRowAtRootTraceTests`: loggers nobody has named) and at the levels
+  the service runs with (`RefusedRowAtDefaultLevelsTests`: the production case);
+  only the test's own DDL may name the sentinel. The JDK HttpClient's
+  own debug output (`-Djdk.internal.httpclient.debug`) is not covered.
 - **Held loggers.** Some loggers print a body at a level a debugging session
   might turn on, so application.yml holds them whatever level their packages
   are given (only a setting for the exact name overrides it;
