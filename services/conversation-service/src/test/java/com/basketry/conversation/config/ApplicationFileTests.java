@@ -68,22 +68,28 @@ class ApplicationFileTests {
 
     /**
      * The loggers that print a message body at some level are held, whatever
-     * level a debugging session gives their packages: SQL parameter values,
-     * read values and whole entities (org.hibernate.orm.core, Hibernate 7's
-     * entity printer) at INFO; the database's error text, which can quote the
-     * failing row (Hibernate 7's org.hibernate.orm.jdbc.error), off; Spring's
-     * rollback lines, which print the exception's message, at INFO. The leak
-     * tests (ConversationHttpLeakTests, UnexpectedErrorTests) show they hold.
-     * Mutations: the bind logger at TRACE; the org.hibernate.orm.core line
-     * removed; org.hibernate.orm.jdbc.error at WARN; the
-     * org.springframework.transaction line removed; DataSourceUtils at DEBUG.
+     * level a debugging session gives their packages: SQL parameter values and
+     * read values (the whole of org.hibernate.orm.jdbc, so bind, extract and
+     * whatever Hibernate adds there) and whole entities (org.hibernate.orm.core,
+     * Hibernate 7's entity printer) at INFO; the database's error text, which
+     * can quote the failing row (Hibernate 7's org.hibernate.orm.jdbc.error),
+     * off; Spring's rollback lines, which print the exception's message, at
+     * INFO. No line names bind or extract: one would override the package.
+     * The leak tests (ConversationHttpLeakTests, UnexpectedErrorTests,
+     * RefusedRowAtRootTraceTests) show they hold. Mutations: the
+     * org.hibernate.orm.jdbc line removed (RefusedRowAtRootTraceTests then
+     * fails on bind's TRACE line); a bind line at TRACE; the
+     * org.hibernate.orm.core line removed; org.hibernate.orm.jdbc.error at
+     * WARN; the org.springframework.transaction line removed; DataSourceUtils
+     * at DEBUG.
      */
     @Test
     void loggersThatPrintValuesAreHeld() {
         Properties application = application();
 
-        assertThat(application.getProperty("logging.level.org.hibernate.orm.jdbc.bind")).isEqualTo("INFO");
-        assertThat(application.getProperty("logging.level.org.hibernate.orm.jdbc.extract")).isEqualTo("INFO");
+        assertThat(application.getProperty("logging.level.org.hibernate.orm.jdbc")).isEqualTo("INFO");
+        assertThat(application.getProperty("logging.level.org.hibernate.orm.jdbc.bind")).isNull();
+        assertThat(application.getProperty("logging.level.org.hibernate.orm.jdbc.extract")).isNull();
         assertThat(application.getProperty("logging.level.org.hibernate.orm.core")).isEqualTo("INFO");
         assertThat(application.getProperty("logging.level.org.springframework.jdbc.core.StatementCreatorUtils"))
                 .isEqualTo("INFO");
@@ -94,6 +100,24 @@ class ApplicationFileTests {
         // Names that Hibernate 7 no longer logs under: a pin on them would hold nothing.
         assertThat(application.getProperty("logging.level.org.hibernate.engine.jdbc.spi.SqlExceptionHelper")).isNull();
         assertThat(application.getProperty("logging.level.org.hibernate.internal.util.EntityPrinter")).isNull();
+    }
+
+    /**
+     * Found with the ROOT logger at TRACE on PostgreSQL
+     * (RefusedRowAtRootTraceTests), each held as a whole package: the
+     * PostgreSQL driver prints every bound value and the database's error text
+     * with the failing row at TRACE; Hibernate's org.hibernate.orm.resource
+     * (its statement registry) prints a statement's toString at TRACE, and
+     * the driver's holds the bound values. Mutations, each also failing
+     * RefusedRowAtRootTraceTests on a body: the org.postgresql line removed;
+     * the org.hibernate.orm.resource line removed.
+     */
+    @Test
+    void theDriverAndHibernatesStatementRegistryAreHeld() {
+        Properties application = application();
+
+        assertThat(application.getProperty("logging.level.org.postgresql")).isEqualTo("INFO");
+        assertThat(application.getProperty("logging.level.org.hibernate.orm.resource")).isEqualTo("INFO");
     }
 
     /**

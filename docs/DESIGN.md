@@ -2164,7 +2164,17 @@ Endpoints:
   `ApplicationFileTests`): at TRACE Hibernate's `org.hibernate.orm.jdbc.bind`
   and `extract` and Spring's `StatementCreatorUtils` print SQL parameter
   values, and at DEBUG `org.hibernate.orm.core` (Hibernate 7's entity printer)
-  prints each flushed entity with its values: all held at INFO. Hibernate 7
+  prints each flushed entity with its values: all held at INFO, Hibernate's
+  as the whole `org.hibernate.orm.jdbc` package (no line names `bind` or
+  `extract`, which would override it). Found with the ROOT logger at TRACE on
+  PostgreSQL (`RefusedRowAtRootTraceTests`), two more packages are held at
+  INFO: the PostgreSQL driver (`org.postgresql`), which prints every bound
+  value and the failing row at TRACE, and Hibernate's
+  `org.hibernate.orm.resource`, whose statement registry prints a statement's
+  `toString` at TRACE, which the driver fills with the bound values. **The
+  cost:** driver and statement tracing (the wire protocol, connections,
+  statement handling) is not available in this service unless those lines
+  are removed. Hibernate 7
   logs the database's error text at WARN on `org.hibernate.orm.jdbc.error`
   (not `SqlExceptionHelper`, whose pin held nothing until it was corrected),
   and on PostgreSQL that text quotes the failing row ("Failing row contains

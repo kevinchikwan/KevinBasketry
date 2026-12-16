@@ -51,7 +51,8 @@ spring:
 # they are held here, whatever level a debugging session gives their packages
 # (a setting for the exact name below still overrides it):
 # - SQL parameter values (bind, StatementCreatorUtils) and read values
-#   (extract) at TRACE;
+#   (extract) at TRACE: Hibernate's whole org.hibernate.orm.jdbc is held, so no
+#   line here names bind or extract (one would override the package);
 # - each flushed entity with all its values at DEBUG (org.hibernate.orm.core,
 #   Hibernate 7's name for the old EntityPrinter);
 # - the database's error text, which can quote the failing row (PostgreSQL's
@@ -60,17 +61,23 @@ spring:
 # - a rolled-back exception with its message, the same database text, at DEBUG
 #   or TRACE (Spring's TransactionTemplate, TransactionInterceptor and
 #   DataSourceUtils). The cost: Spring's transaction debugging is not available
-#   in this service unless this line is removed.
+#   in this service unless this line is removed;
+# - every bound value and the failing row at TRACE (the PostgreSQL driver,
+#   org.postgresql), and a statement's toString, which the driver fills with
+#   its bound values, at TRACE (Hibernate's statement registry,
+#   org.hibernate.orm.resource). The cost: driver and statement tracing is not
+#   available in this service unless these lines are removed.
 # The service itself logs only the exception's class (MessageController).
 logging:
   level:
-    org.hibernate.orm.jdbc.bind: INFO
-    org.hibernate.orm.jdbc.extract: INFO
+    org.hibernate.orm.jdbc: INFO
     org.hibernate.orm.core: INFO
     org.springframework.jdbc.core.StatementCreatorUtils: INFO
     org.hibernate.orm.jdbc.error: "OFF"
     org.springframework.transaction: INFO
     org.springframework.jdbc.datasource.DataSourceUtils: INFO
+    org.hibernate.orm.resource: INFO
+    org.postgresql: INFO
 
 # The health endpoint only, with no details (no database or disk information).
 management:
