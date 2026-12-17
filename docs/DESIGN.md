@@ -1014,9 +1014,27 @@ The fingerprint holds it only inside a keyed HMAC. A test sends a sentinel
 number down every path (checkout, replay, 400s, relay, cancel, every log at
 DEBUG, Spring Kafka at TRACE) and checks every log line and every stored value.
 
-**Logging that would print it**, so never run these at TRACE in order-service:
-`org.hibernate.orm.jdbc.bind` (Hibernate's parameter logging prints the
-outbox payload while it is PENDING), `org.apache.kafka.clients` and
+**Logging that would print it.** While a charge request's outbox row is
+`PENDING`, four packages print its payload, so application.yml holds them at
+INFO whatever level a debugging session gives their parents (only a setting
+for the exact name overrides one; `ApplicationFileTests`):
+- `org.hibernate.orm.core`, Hibernate 7's entity printer, at **DEBUG**: each
+  flushed entity with its values;
+- `org.hibernate.orm.jdbc`, as a whole package (bind and extract print the
+  bound and read values at TRACE; no line names either, which would override
+  the package);
+- `org.hibernate.orm.resource`, whose statement registry prints a statement's
+  `toString` at TRACE (H2's and the driver's both hold the bound values);
+- `org.postgresql`, the driver, which prints every bound value at TRACE. It
+  also logs its SCRAM login exchange at TRACE, from which a guess at the
+  database password can be tested offline, so **never run the driver at
+  TRACE in a deployment**, in any service.
+
+`PendingCardNumberLoggingTests` runs a checkout and the relay with the ROOT
+logger at TRACE, on H2 and on PostgreSQL. With any one of the four lines
+removed, the number reaches the log. **The cost:** entity, parameter, driver
+and statement tracing is not available in this service unless those lines
+are removed. Never run these at TRACE either: `org.apache.kafka.clients` and
 `org.springframework.kafka.core.DefaultKafkaProducerFactory` (both print whole
 records; Section 5). Everything Spring Kafka logs of a record otherwise is its
 topic and partition only (the record formatter), and a failed send is logged

@@ -97,6 +97,26 @@ spring:
       pool:
         size: 2
 
+# Loggers that print the card number while a charge request's outbox row is
+# PENDING, held whatever level a debugging session gives their packages (only a
+# setting for the exact name overrides one; DESIGN.md Section 2, order-service,
+# the card number; ApplicationFileTests, PendingCardNumberLoggingTests):
+# Hibernate's entity printer (org.hibernate.orm.core, DEBUG: each flushed entity
+# with its values, the outbox payload included); its parameter logging (the
+# whole org.hibernate.orm.jdbc package: bind and extract at TRACE; no line names
+# either, which would override the package); its statement registry
+# (org.hibernate.orm.resource, TRACE: a statement's toString, which the driver
+# fills with the bound values); the PostgreSQL driver (org.postgresql, TRACE:
+# every bound value, and its SCRAM exchange, from which a database password
+# guess can be tested offline). The cost: entity, parameter, driver and
+# statement tracing is not available in this service unless these lines are removed.
+logging:
+  level:
+    org.hibernate.orm.core: INFO
+    org.hibernate.orm.jdbc: INFO
+    org.hibernate.orm.resource: INFO
+    org.postgresql: INFO
+
 # The health endpoint only, with no details.
 management:
   endpoints:
