@@ -2050,6 +2050,41 @@ account); identity-service never issues another, so any other is a 401.
     `/actuator/health` and the coupon endpoints is a bare 401, with a valid
     token or not. On this endpoint the coupon code, a subtotal and the key are
     never logged at any level.
+- **Unexpected errors** (F0). Anything no handler maps (a database refusal
+  other than the unique code, a bug) is a bare 500 problem detail, and only the
+  exception's class is logged, never its message or cause: on PostgreSQL a
+  database's error text quotes the failing row ("Failing row contains (...,
+  code, ...)") or the duplicate key's value. Every answer a handler already
+  maps is unchanged. The unmapped answer itself changed with F0, status still
+  500: before, Spring Boot's error JSON,
+  `{"timestamp":"...","status":500,"error":"Internal Server Error","path":"/coupons"}`
+  (`application/json`), with Tomcat's ERROR line printing the exception's
+  message at the default levels; now
+  `{"title":"Internal Server Error","status":500,"instance":"/coupons"}`
+  (`application/problem+json`). The order.succeeded listener still logs a
+  refused usage row's whole exception at ERROR: that row holds only ids
+  (`eventId`, the coupon's id, `orderId`) and a time, never a code.
+- **Held loggers** (F0). application.yml holds, whatever level a debugging
+  session gives their packages (only a setting for the exact name overrides
+  one; `ApplicationFileTests`): `org.hibernate.orm.jdbc.error` (Hibernate 7's
+  WARN with the database's error text) off; at INFO `org.hibernate.orm.jdbc`
+  (bound and read values at TRACE), `org.hibernate.orm.core` (each flushed
+  entity at DEBUG), `org.hibernate.orm.resource` (a statement's `toString`,
+  values included, at TRACE), `org.postgresql` (every bound value, the failing
+  row and the SCRAM login exchange at TRACE), `org.springframework.transaction`
+  and `DataSourceUtils` (a rolled-back exception's message at DEBUG or TRACE),
+  and Spring MVC's `org.springframework.web.method.HandlerMethod` (the
+  exception as the catch-all handler's argument at TRACE) and
+  `ExceptionHandlerExceptionResolver` ("Resolved [...]" with its message at
+  DEBUG). **The cost:** entity, parameter, driver, statement and transaction
+  tracing, Spring MVC's TRACE line of every handler call's arguments and its
+  DEBUG line of every handled exception are not available in this service
+  unless those lines are removed; a database error is diagnosed from the
+  exception's class and by reproducing it. `RefusedRowAtDefaultLevelsTests`
+  and `RefusedRowAtRootTraceTests` (PostgreSQL only) have the database refuse
+  a coupon row whose code is a sentinel (a CHECK added by the test): the
+  sentinel is in no log line and no answer, at the service's levels and with
+  the ROOT logger at TRACE.
 
 **conversation-service**
 FR-B14, FR-M13 to FR-M15 (ROADMAP B). Bearer tokens are verified as in

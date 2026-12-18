@@ -2,6 +2,8 @@ package com.basketry.promotion.web;
 
 import com.basketry.promotion.coupon.CouponCodeTakenException;
 import com.basketry.promotion.pricing.CouponRefusedException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -21,9 +23,18 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
  * carries a coupon code. Extending ResponseEntityExceptionHandler replaces
  * Spring Boot's own problem-detail handler, so Spring's errors (a wrong content
  * type, a wrong method) are problem details too.
+ *
+ * <p>An unexpected error is a 500 with no detail, and only the exception's
+ * class is logged: never its message or cause, which can hold a database's
+ * error text and so the failing row (RefusedRowAtDefaultLevelsTests). Every
+ * exception mapped above, and every one ResponseEntityExceptionHandler maps
+ * (an ErrorResponseException such as CouponNotFoundException among them), is
+ * more specific, so it keeps its own answer.
  */
 @RestControllerAdvice
 class PromotionExceptionHandler extends ResponseEntityExceptionHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(PromotionExceptionHandler.class);
 
     /** A missing body: never Spring's message. JSON itself is read by the controller (UnreadableBodyException). */
     @Override
@@ -70,5 +81,12 @@ class PromotionExceptionHandler extends ResponseEntityExceptionHandler {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
         problem.setProperty("code", e.reason().name());
         return problem;
+    }
+
+    /** Anything else that reaches here: by class only, never its message or cause. */
+    @ExceptionHandler(Exception.class)
+    ProblemDetail anythingElse(Exception e) {
+        log.error("Unexpected error: {}", e.getClass().getName());
+        return ProblemDetail.forStatus(HttpStatus.INTERNAL_SERVER_ERROR);
     }
 }
