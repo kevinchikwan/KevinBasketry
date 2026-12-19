@@ -6,20 +6,14 @@ import com.basketry.order.outbox.OrderRequests;
 import com.basketry.order.outbox.OutboxEvent;
 import com.basketry.order.outbox.OutboxRelay;
 import com.basketry.order.outbox.OutboxStatus;
+import com.basketry.order.support.LogLevelsRestored;
+import com.basketry.order.support.LogLine;
 import com.basketry.order.support.OrderServiceTestBase;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.logging.LogLevel;
-import org.springframework.boot.logging.LoggerConfiguration;
-import org.springframework.boot.logging.LoggingSystem;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.kafka.test.context.EmbeddedKafka;
@@ -42,9 +36,8 @@ import org.springframework.test.context.TestPropertySource;
  *
  * <p>A level set by a test context stays in force for the test classes after
  * it, which run in the same JVM (a first version left ROOT at TRACE and its own
- * log pattern for the rest of the suite). So the levels this test changes are
- * recorded before its context starts and put back exactly afterwards, and the
- * test reads Spring Boot's default line format instead of setting its own.
+ * log pattern for the rest of the suite). So LogLevelsRestored puts the levels
+ * back, and the test reads Spring Boot's default line format (LogLine).
  */
 @ExtendWith(OutputCaptureExtension.class)
 @EmbeddedKafka(
@@ -70,48 +63,14 @@ class PendingCardNumberLoggingTests extends OrderServiceTestBase {
     private static final List<String> HELD =
             List.of("org.hibernate.orm.core", "org.hibernate.orm.jdbc", "org.hibernate.orm.resource", "org.postgresql");
 
-    /** Every logger the properties above set, as Spring Boot's logging system names them. */
-    private static final List<String> CHANGED = List.of(LoggingSystem.ROOT_LOGGER_NAME, "org.apache.kafka", "kafka",
-            "state.change.logger", "org.springframework.kafka.core.DefaultKafkaProducerFactory", "org.testcontainers",
+    /** Every other logger the properties above set. */
+    @RegisterExtension
+    static final LogLevelsRestored LEVELS = new LogLevelsRestored("org.apache.kafka", "kafka", "state.change.logger",
+            "org.springframework.kafka.core.DefaultKafkaProducerFactory", "org.testcontainers",
             "com.github.dockerjava", "tc");
-
-    /**
-     * Spring Boot's default console line: time, level, pid, "---", the
-     * application and thread in brackets, the logger (its leading segments
-     * shortened to one letter when the name is long), " : ", the message.
-     */
-    private static final Pattern LINE =
-            Pattern.compile("^\\S+\\s+(TRACE|DEBUG|INFO|WARN|ERROR)\\s+\\d+ --- \\[[^\\]]*\\] \\[[^\\]]*\\] (\\S+)\\s+: ");
-
-    /** Each changed logger's configured level before this class (null: inherited). */
-    private static final Map<String, LogLevel> ORIGINAL = new LinkedHashMap<>();
 
     @Autowired
     private OutboxRelay relay;
-
-    /**
-     * Runs before the test context starts (JUnit creates the test instance,
-     * and Spring loads the context, after the @BeforeAll methods), so these
-     * are the levels the class before this one left.
-     */
-    @BeforeAll
-    static void recordTheLevelsThisClassChanges() {
-        LoggingSystem logging = LoggingSystem.get(PendingCardNumberLoggingTests.class.getClassLoader());
-        for (String name : CHANGED) {
-            LoggerConfiguration configuration = logging.getLoggerConfiguration(name);
-            ORIGINAL.put(name, configuration == null ? null : configuration.getConfiguredLevel());
-        }
-        assertThat(ORIGINAL.get(LoggingSystem.ROOT_LOGGER_NAME)).as("ROOT before this class's context")
-                .isNotEqualTo(LogLevel.TRACE);
-    }
-
-    @AfterAll
-    static void restoreTheLevels() {
-        LoggingSystem logging = LoggingSystem.get(PendingCardNumberLoggingTests.class.getClassLoader());
-        ORIGINAL.forEach(logging::setLogLevel);
-        ORIGINAL.forEach((name, level) -> assertThat(logging.getLoggerConfiguration(name).getConfiguredLevel())
-                .as("%s restored", name).isEqualTo(level));
-    }
 
     /**
      * Mutations, each removing one of application.yml's lines:
@@ -139,20 +98,17 @@ class PendingCardNumberLoggingTests extends OrderServiceTestBase {
         assertThat(chargeRequest().getStatus()).isEqualTo(OutboxStatus.SENT);
 
         String all = output.getAll();
-        List<String[]> lines = all.lines().map(PendingCardNumberLoggingTests::levelAndLogger)
-                .filter(line -> line != null).toList();
+        List<LogLine> lines = LogLine.in(all);
         // Without these the checks below would pass on a capture at INFO.
-        assertThat(lines.stream().filter(line -> line[0].equals("TRACE")).count())
+        assertThat(lines.stream().filter(line -> line.level().equals("TRACE")).count())
                 .as("TRACE lines captured").isGreaterThan(100);
         assertThat(lines).as("Hibernate TRACE lines (outside the held packages)")
-                .anyMatch(line -> line[0].equals("TRACE") && isUnder(line[1], "org.hibernate"));
-        for (String prefix : List.of("org.springframework.orm", "org.springframework.kafka", "com.zaxxer.hikari",
-                "com.basketry")) {
-            assertThat(lines).as("no line from %s was captured", prefix).anyMatch(line -> isUnder(line[1], prefix));
-        }
+                .anyMatch(line -> line.level().equals("TRACE") && line.isUnder("org.hibernate"));
+        LogLine.assertEachLogged(lines, "org.springframework.orm", "org.springframework.kafka", "com.zaxxer.hikari",
+                "com.basketry");
         assertThat(lines).as("a held logger logged below INFO")
-                .noneMatch(line -> (line[0].equals("DEBUG") || line[0].equals("TRACE"))
-                        && HELD.stream().anyMatch(held -> isUnder(line[1], held)));
+                .noneMatch(line -> (line.level().equals("DEBUG") || line.level().equals("TRACE"))
+                        && HELD.stream().anyMatch(line::isUnder));
         assertThat(all).doesNotContain(SENTINEL_HEAD);
     }
 
@@ -160,32 +116,5 @@ class PendingCardNumberLoggingTests extends OrderServiceTestBase {
         return outboxRows().stream()
                 .filter(event -> event.getTopic().equals(OrderRequests.CHARGE_TOPIC))
                 .findFirst().orElseThrow();
-    }
-
-    /** The level and logger of a log line, or null for any other output. */
-    private static String[] levelAndLogger(String line) {
-        Matcher matcher = LINE.matcher(line);
-        return matcher.find() ? new String[] {matcher.group(1), matcher.group(2)} : null;
-    }
-
-    /**
-     * Whether a printed logger name is {@code prefix} or under it. Spring Boot
-     * prints a long name with its leading segments cut to their first letter
-     * ("o.postgresql.core.v3.QueryExecutorImpl"), so a one-letter segment
-     * matches a segment of the prefix that starts with it.
-     */
-    static boolean isUnder(String logger, String prefix) {
-        String[] printed = logger.split("\\.");
-        String[] wanted = prefix.split("\\.");
-        if (printed.length < wanted.length) {
-            return false;
-        }
-        for (int i = 0; i < wanted.length; i++) {
-            boolean shortened = printed[i].length() == 1 && i < printed.length - 1;
-            if (!(printed[i].equals(wanted[i]) || shortened && wanted[i].startsWith(printed[i]))) {
-                return false;
-            }
-        }
-        return true;
     }
 }

@@ -1780,6 +1780,41 @@ account); identity-service never issues another, so any other is a 401.
   as a string for `expectedTotal`, a `productId` or a `quantity`, as a
   repeated or unknown field name, alone or inside an unknown field, as a
   trailing token, and in a real body followed by a trailing token).
+- **Unexpected errors** (F0). Anything no handler maps (a database refusal
+  other than the lost race for an `Idempotency-Key`, a bug) is a bare 500
+  problem detail, and only the exception's class is logged, never its message
+  or cause. Every answer a handler already maps is unchanged. The unmapped
+  answer itself changed with F0, status still 500: before, Spring Boot's error
+  JSON,
+  `{"timestamp":"...","status":500,"error":"Internal Server Error","path":"/orders/checkout"}`
+  (`application/json`), with Tomcat's ERROR line printing the exception's
+  message at the default levels; now
+  `{"title":"Internal Server Error","status":500,"instance":"/orders/checkout"}`
+  (`application/problem+json`).
+- **What PostgreSQL's error text holds.** It quotes the failing row ("Failing
+  row contains (...)") with each column cut at **64 bytes**, or a duplicate
+  key's value. So a refused `customer_order` row quotes the whole coupon code,
+  the `Idempotency-Key` and the fingerprint (an HMAC), but a refused charge
+  request quotes its payload only up to its `eventId`, never the card number.
+  The card number leaks only through a logger that prints the bound payload
+  (Section 2, order-service, the card number).
+- **Loggers held for that text** (F0), beside the four of Section 2:
+  `org.hibernate.orm.jdbc.error` (Hibernate 7's WARN with it) off; at INFO
+  `org.springframework.transaction` and `DataSourceUtils` (a rolled-back
+  exception's message at DEBUG or TRACE), and Spring MVC's
+  `org.springframework.web.method.HandlerMethod` (the exception as the
+  catch-all handler's argument at TRACE) and
+  `ExceptionHandlerExceptionResolver` ("Resolved [...]" with its message at
+  DEBUG). **The cost:** transaction debugging, Spring MVC's TRACE line of every
+  handler call's arguments and its DEBUG line of every handled exception are
+  not available in this service unless those lines are removed; a database
+  error is diagnosed from the exception's class and by reproducing it.
+  `RefusedRowAtDefaultLevelsTests` and `RefusedRowAtRootTraceTests` (PostgreSQL
+  only) have the database refuse a `PENDING` charge request holding a sentinel
+  card number and an order holding a sentinel coupon code (a CHECK added by the
+  test): neither is in a log line or an answer, at the service's levels and
+  with the ROOT logger at TRACE. Only the coupon code's tests can detect a
+  logger that prints the error text.
 
 - `POST /orders/checkout` (a token with `BUYER`; FR-B7 to FR-B12). Starts the
   saga; the steps and their order are in Section 2, order-service.

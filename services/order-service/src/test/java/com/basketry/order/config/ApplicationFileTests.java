@@ -10,8 +10,8 @@ import org.springframework.core.io.ClassPathResource;
 /**
  * Settings read from application.yml itself: a test that turns a logger up
  * with a setting for its exact name would override the file, so the holds are
- * pinned here and PendingCardNumberLoggingTests shows they hold when only
- * their packages are turned up.
+ * pinned here; PendingCardNumberLoggingTests and RefusedRowAtRootTraceTests
+ * show they hold when only their packages are turned up.
  */
 class ApplicationFileTests {
 
@@ -46,5 +46,36 @@ class ApplicationFileTests {
         assertThat(application.getProperty("logging.level.org.hibernate.orm.jdbc.extract")).isNull();
         assertThat(application.getProperty("logging.level.org.hibernate.orm.resource")).isEqualTo("INFO");
         assertThat(application.getProperty("logging.level.org.postgresql")).isEqualTo("INFO");
+    }
+
+    /**
+     * On PostgreSQL the database's error text quotes the failing row, the
+     * coupon code included (DESIGN.md Section 3, order-service, Unexpected
+     * errors), and these print it: Hibernate 7 at WARN, Spring's transaction
+     * support and DataSourceUtils with a rolled-back exception, and Spring MVC
+     * with the exception it hands to the catch-all handler (HandlerMethod's
+     * arguments at TRACE, ExceptionHandlerExceptionResolver's "Resolved" at
+     * DEBUG). Mutations, each also failing RefusedRowAtRootTraceTests (the
+     * coupon code) unless noted: the org.hibernate.orm.jdbc.error line removed
+     * (RefusedRowAtDefaultLevelsTests too), or at WARN; the
+     * org.springframework.transaction line removed; the HandlerMethod line
+     * removed; the ExceptionHandlerExceptionResolver line removed; the
+     * DataSourceUtils line removed (this test alone).
+     */
+    @Test
+    void loggersThatPrintTheDatabasesErrorTextAreHeld() {
+        Properties application = application();
+
+        assertThat(application.getProperty("logging.level.org.hibernate.orm.jdbc.error")).isEqualTo("OFF");
+        assertThat(application.getProperty("logging.level.org.springframework.transaction")).isEqualTo("INFO");
+        assertThat(application.getProperty("logging.level.org.springframework.jdbc.datasource.DataSourceUtils"))
+                .isEqualTo("INFO");
+        assertThat(application.getProperty("logging.level.org.springframework.web.method.HandlerMethod"))
+                .isEqualTo("INFO");
+        assertThat(application.getProperty(
+                "logging.level.org.springframework.web.servlet.mvc.method.annotation.ExceptionHandlerExceptionResolver"))
+                .isEqualTo("INFO");
+        // The name Hibernate 7 no longer logs under: a pin on it would hold nothing.
+        assertThat(application.getProperty("logging.level.org.hibernate.engine.jdbc.spi.SqlExceptionHelper")).isNull();
     }
 }

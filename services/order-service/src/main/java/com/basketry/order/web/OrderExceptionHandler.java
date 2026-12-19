@@ -9,6 +9,8 @@ import com.basketry.order.checkout.CheckoutRefusedException.IdempotencyKeyReused
 import com.basketry.order.checkout.CheckoutRefusedException.PriceChanged;
 import com.basketry.order.checkout.InvalidCheckoutException;
 import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -27,9 +29,17 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
  * number. Extending ResponseEntityExceptionHandler replaces Spring Boot's own
  * problem-detail handler, so Spring's errors (a missing body, a wrong content
  * type) are problem details too.
+ *
+ * <p>An unexpected error (a bug, or a database refusal that is not checkout's
+ * lost race) is a 500 with no detail, logged by its class only: on PostgreSQL
+ * a database's error text quotes the failing row, a coupon code included.
+ * Every exception mapped here or by ResponseEntityExceptionHandler is more
+ * specific, so its answer does not change.
  */
 @RestControllerAdvice
 class OrderExceptionHandler extends ResponseEntityExceptionHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(OrderExceptionHandler.class);
 
     static final String UNREADABLE = "The body is not JSON of the checkout's shape.";
 
@@ -108,5 +118,12 @@ class OrderExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(OrderWebExceptions.NotFound.class)
     ProblemDetail notFound(OrderWebExceptions.NotFound e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, e.getMessage());
+    }
+
+    /** Anything else that reaches here: by class only, never its message or cause. */
+    @ExceptionHandler(Exception.class)
+    ProblemDetail anythingElse(Exception e) {
+        log.error("Unexpected error: {}", e.getClass().getName());
+        return ProblemDetail.forStatus(HttpStatus.INTERNAL_SERVER_ERROR);
     }
 }
