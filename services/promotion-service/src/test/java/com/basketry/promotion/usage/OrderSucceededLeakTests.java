@@ -10,6 +10,7 @@ import com.basketry.promotion.coupon.CouponRepository;
 import com.basketry.promotion.coupon.CouponScope;
 import com.basketry.promotion.coupon.Discount;
 import com.basketry.promotion.coupon.DiscountType;
+import com.basketry.promotion.support.LogLevelsRestored;
 import com.basketry.promotion.support.PromotionServiceTestBase;
 import com.basketry.promotion.support.TopicReader;
 import java.math.BigDecimal;
@@ -21,6 +22,7 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.common.header.Header;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -54,6 +56,11 @@ import tools.jackson.databind.node.ObjectNode;
         "logging.level.com.basketry=DEBUG",
         "basketry.test.context=order-succeeded-leak"})
 class OrderSucceededLeakTests extends PromotionServiceTestBase {
+
+    /** Every logger the properties above set: put back for the classes after this one. */
+    @RegisterExtension
+    static final LogLevelsRestored LEVELS = new LogLevelsRestored("org.springframework.kafka",
+            "com.basketry");
 
     private static final String SENTINEL = OrderSucceededParserTests.SENTINEL;
     /** The sentinel as a normalised code: of a coupon that does not exist, and of one that does. */

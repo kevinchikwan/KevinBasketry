@@ -2,7 +2,6 @@ package com.basketry.promotion.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.basketry.promotion.support.LogCanaries;
 import java.util.Locale;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -19,9 +18,7 @@ import org.springframework.test.context.TestPropertySource;
  */
 @Tag("postgres")
 @ExtendWith(OutputCaptureExtension.class)
-@TestPropertySource(properties = {
-        "logging.pattern.console=" + LogCanaries.PATTERN,
-        "basketry.test.context=refused-row-default-levels"})
+@TestPropertySource(properties = "basketry.test.context=refused-row-default-levels")
 class RefusedRowAtDefaultLevelsTests extends DatabaseRefusalTestBase {
 
     /**
@@ -36,8 +33,21 @@ class RefusedRowAtDefaultLevelsTests extends DatabaseRefusalTestBase {
             assertThat(answer.toUpperCase(Locale.ROOT)).doesNotContain(SENTINEL);
         }
 
-        // The canary: the handler's ERROR line, so the capture is not empty.
-        assertThat(output.getAll()).contains("LOG ERROR " + UNEXPECTED_LINE);
+        // The canary: the handler's line, so the capture is not empty.
+        assertThat(output.getAll()).contains(UNEXPECTED);
+        assertNoLineHolds(output.getAll(), SENTINEL);
+    }
+
+    /**
+     * Mutations: as above. It cannot detect application.yml's
+     * org.springframework.orm.jpa line removed, which needs DEBUG
+     * (RefusedRowAtRootTraceTests).
+     */
+    @Test
+    void theCodeRefusedByTheCommitIsInNoLineAtTheServicesLevels(CapturedOutput output) throws Exception {
+        assertThat(refusedByTheCommit().toUpperCase(Locale.ROOT)).doesNotContain(SENTINEL);
+
+        assertThat(output.getAll()).contains(UNEXPECTED);
         assertNoLineHolds(output.getAll(), SENTINEL);
     }
 }

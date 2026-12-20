@@ -3,6 +3,7 @@ package com.basketry.promotion.web;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.basketry.promotion.support.CouponApiTestBase;
+import com.basketry.promotion.support.LogLevelsRestored;
 import com.basketry.promotion.support.PromotionServiceTestBase;
 import com.basketry.promotion.support.TestTokens;
 import com.jayway.jsonpath.JsonPath;
@@ -18,6 +19,7 @@ import java.util.List;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -49,6 +51,11 @@ import org.springframework.test.context.TestPropertySource;
         "logging.level.com.basketry=DEBUG",
         "basketry.test.context=coupon-http-leak"})
 class CouponHttpLeakTests extends PromotionServiceTestBase {
+
+    /** Every logger the properties above set: put back for the classes after this one. */
+    @RegisterExtension
+    static final LogLevelsRestored LEVELS = new LogLevelsRestored("org.springframework.web",
+            "org.springframework.security", "org.apache.tomcat", "org.apache.coyote", "org.apache.catalina", "com.basketry");
 
     /** Letters and digits only, so no JSON or URL escaping changes it on the way. */
     private static final String SENTINEL = "Zq7Pw9LeakSent1nel";

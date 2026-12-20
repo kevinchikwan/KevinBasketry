@@ -85,7 +85,8 @@ class ApplicationFileTests {
      * at WARN) off; SQL parameter and read values (the whole of
      * org.hibernate.orm.jdbc), whole entities (org.hibernate.orm.core), a
      * statement's toString (org.hibernate.orm.resource), the driver
-     * (org.postgresql), Spring's rollback lines, and Spring MVC's two lines
+     * (org.postgresql), Spring's rollback lines, an exception the commit raised
+     * (the whole of org.springframework.orm.jpa), and Spring MVC's two lines
      * that print the exception handed to the catch-all handler (HandlerMethod's
      * arguments at TRACE, ExceptionHandlerExceptionResolver's "Resolved" at
      * DEBUG) at INFO. No line names bind or extract: one would override the
@@ -94,7 +95,8 @@ class ApplicationFileTests {
      * org.hibernate.orm.jdbc line removed; a bind line at TRACE; the
      * org.hibernate.orm.core line removed; the org.hibernate.orm.resource line
      * removed; the org.postgresql line removed; the
-     * org.springframework.transaction line removed; DataSourceUtils at DEBUG;
+     * org.springframework.transaction line removed; the
+     * org.springframework.orm.jpa line removed; DataSourceUtils at DEBUG;
      * HandlerMethod at TRACE; ExceptionHandlerExceptionResolver at DEBUG.
      */
     @Test
@@ -111,6 +113,7 @@ class ApplicationFileTests {
         assertThat(application.getProperty("logging.level.org.hibernate.orm.resource")).isEqualTo("INFO");
         assertThat(application.getProperty("logging.level.org.postgresql")).isEqualTo("INFO");
         assertThat(application.getProperty("logging.level.org.springframework.transaction")).isEqualTo("INFO");
+        assertThat(application.getProperty("logging.level.org.springframework.orm.jpa")).isEqualTo("INFO");
         assertThat(application.getProperty("logging.level.org.springframework.jdbc.datasource.DataSourceUtils"))
                 .isEqualTo("INFO");
         assertThat(application.getProperty("logging.level.org.springframework.web.method.HandlerMethod"))

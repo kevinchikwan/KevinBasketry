@@ -2124,18 +2124,23 @@ account); identity-service never issues another, so any other is a 401.
   values included, at TRACE), `org.postgresql` (every bound value, the failing
   row and the SCRAM login exchange at TRACE), `org.springframework.transaction`
   and `DataSourceUtils` (a rolled-back exception's message at DEBUG or TRACE),
+  the whole `org.springframework.orm.jpa` package (`JpaTransactionManager`
+  prints an exception the commit itself raised at DEBUG),
   and Spring MVC's `org.springframework.web.method.HandlerMethod` (the
   exception as the catch-all handler's argument at TRACE) and
   `ExceptionHandlerExceptionResolver` ("Resolved [...]" with its message at
   DEBUG). **The cost:** entity, parameter, driver, statement and transaction
-  tracing, Spring MVC's TRACE line of every handler call's arguments and its
+  tracing, Spring's JPA debugging (each transaction and EntityManager opened,
+  committed, rolled back or closed, and the persistence unit's setup), Spring
+  MVC's TRACE line of every handler call's arguments and its
   DEBUG line of every handled exception are not available in this service
   unless those lines are removed; a database error is diagnosed from the
   exception's class and by reproducing it. `RefusedRowAtDefaultLevelsTests`
   and `RefusedRowAtRootTraceTests` (PostgreSQL only) have the database refuse
-  a coupon row whose code is a sentinel (a CHECK added by the test): the
-  sentinel is in no log line and no answer, at the service's levels and with
-  the ROOT logger at TRACE.
+  a coupon row whose code is a sentinel, once at the explicit flush (a CHECK
+  added by the test) and once only at the commit (a deferred exclusion
+  constraint): the sentinel is in no log line and no answer, at the service's
+  levels and with the ROOT logger at TRACE.
 
 **conversation-service**
 FR-B14, FR-M13 to FR-M15 (ROADMAP B). Bearer tokens are verified as in

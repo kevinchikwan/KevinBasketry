@@ -9,6 +9,7 @@ import com.basketry.promotion.coupon.CouponRepository;
 import com.basketry.promotion.coupon.CouponScope;
 import com.basketry.promotion.coupon.Discount;
 import com.basketry.promotion.coupon.DiscountType;
+import com.basketry.promotion.support.LogLevelsRestored;
 import com.basketry.promotion.support.PromotionServiceTestBase;
 import com.basketry.promotion.support.WebTestBase;
 import java.math.BigDecimal;
@@ -20,6 +21,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -47,6 +49,11 @@ import org.springframework.web.filter.AbstractRequestLoggingFilter;
         "logging.level.org.apache.catalina=DEBUG",
         "logging.level.com.basketry=DEBUG"})
 class HttpLeakTests extends PromotionServiceTestBase {
+
+    /** Every logger the properties above set: put back for the classes after this one. */
+    @RegisterExtension
+    static final LogLevelsRestored LEVELS = new LogLevelsRestored("org.springframework.web",
+            "org.apache.tomcat", "org.apache.coyote", "org.apache.catalina", "com.basketry");
 
     private static final String CODE = "LEAKCODE7Q";
     private static final String MISSING_CODE = "LEAKMISS7Q";
