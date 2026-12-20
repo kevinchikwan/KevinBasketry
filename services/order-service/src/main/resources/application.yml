@@ -113,13 +113,17 @@ spring:
 #
 # The database's error text, held too (DESIGN.md Section 3, order-service,
 # Unexpected errors): on PostgreSQL it quotes the failing row, customer_order's
-# coupon code included (RefusedRowAtDefaultLevelsTests, RefusedRowAtRootTraceTests):
+# coupon code included (RefusedRowAtDefaultLevelsTests, RefusedRowAtRootTraceTests,
+# and the saga timer's RefusedTimerUpdateAtRootTraceTests):
 # Hibernate's WARN with that text (org.hibernate.orm.jdbc.error): off; a
 # rolled-back exception with its message, at DEBUG or TRACE
-# (org.springframework.transaction, DataSourceUtils); the exception Spring MVC
+# (org.springframework.transaction, DataSourceUtils); a refusal that comes only
+# at commit, with the exception's stack trace, at DEBUG (JpaTransactionManager;
+# the whole org.springframework.orm.jpa package is held); the exception Spring MVC
 # hands to the catch-all handler, as its argument at TRACE (HandlerMethod) and
 # as "Resolved [...]" at DEBUG (ExceptionHandlerExceptionResolver). The cost:
-# Spring's transaction debugging, Spring MVC's TRACE line of every handler
+# Spring's transaction and JPA debugging (a transaction or an EntityManager
+# opened, committed, rolled back, closed), Spring MVC's TRACE line of every handler
 # call's arguments and its DEBUG line of every handled exception are not
 # available in this service unless these lines are removed. The web layer itself
 # logs only an unexpected exception's class (OrderExceptionHandler).
@@ -131,6 +135,7 @@ logging:
     org.hibernate.orm.resource: INFO
     org.postgresql: INFO
     org.springframework.transaction: INFO
+    org.springframework.orm.jpa: INFO
     org.springframework.jdbc.datasource.DataSourceUtils: INFO
     org.springframework.web.method.HandlerMethod: INFO
     org.springframework.web.servlet.mvc.method.annotation.ExceptionHandlerExceptionResolver: INFO

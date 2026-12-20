@@ -93,8 +93,9 @@ public class SagaTimer {
             try {
                 transactions.executeWithoutResult(status -> step(orderId, now));
             } catch (RuntimeException failed) {
-                // For example the row lock timing out: the next pass tries again.
-                log.warn("The timer could not handle order {}: {}", orderId, failed.toString());
+                // For example the row lock timing out: the next pass tries again. The class only: on PostgreSQL
+                // the database's error text quotes the order's row, its coupon code included.
+                log.warn("The timer could not handle order {}: {}", orderId, failed.getClass().getName());
             }
             handled++;
         }

@@ -1801,11 +1801,16 @@ account); identity-service never issues another, so any other is a 401.
 - **Loggers held for that text** (F0), beside the four of Section 2:
   `org.hibernate.orm.jdbc.error` (Hibernate 7's WARN with it) off; at INFO
   `org.springframework.transaction` and `DataSourceUtils` (a rolled-back
-  exception's message at DEBUG or TRACE), and Spring MVC's
-  `org.springframework.web.method.HandlerMethod` (the exception as the
-  catch-all handler's argument at TRACE) and
+  exception's message at DEBUG or TRACE), the whole
+  `org.springframework.orm.jpa` package (`JpaTransactionManager` prints an
+  exception the commit itself raised, "Initiating transaction rollback after
+  commit exception", at DEBUG: an update that only the commit flushes), and
+  Spring MVC's `org.springframework.web.method.HandlerMethod` (the exception as
+  the catch-all handler's argument at TRACE) and
   `ExceptionHandlerExceptionResolver` ("Resolved [...]" with its message at
-  DEBUG). **The cost:** transaction debugging, Spring MVC's TRACE line of every
+  DEBUG). **The cost:** transaction debugging, Spring's JPA debugging (each
+  transaction and EntityManager opened, committed, rolled back or closed, and
+  the persistence unit's setup), Spring MVC's TRACE line of every
   handler call's arguments and its DEBUG line of every handled exception are
   not available in this service unless those lines are removed; a database
   error is diagnosed from the exception's class and by reproducing it.
@@ -1815,6 +1820,17 @@ account); identity-service never issues another, so any other is a 401.
   test): neither is in a log line or an answer, at the service's levels and
   with the ROOT logger at TRACE. Only the coupon code's tests can detect a
   logger that prints the error text.
+- **The same text outside the web layer** (F0). The saga timer's line for an
+  order it could not handle names the order and the exception's class; a failed
+  timer pass and a failed relay pass log the class only. Before, all three
+  logged the exception's text, so a refused timer update put the coupon code in
+  the log at the default levels. `RefusedTimerUpdateAtDefaultLevelsTests` and
+  `RefusedTimerUpdateAtRootTraceTests` (PostgreSQL only) have the database
+  refuse the timer's update at its commit; the order stays `PENDING` and the
+  next pass handles it. When the database refuses a result, the listeners'
+  container logs only the topic, partition and offset it will retry, at the
+  default levels and at TRACE (checked once, with the Kafka client at INFO; no
+  test keeps it).
 
 - `POST /orders/checkout` (a token with `BUYER`; FR-B7 to FR-B12). Starts the
   saga; the steps and their order are in Section 2, order-service.

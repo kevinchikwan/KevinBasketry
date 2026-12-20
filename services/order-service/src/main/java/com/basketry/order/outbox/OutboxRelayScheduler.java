@@ -37,8 +37,9 @@ class OutboxRelayScheduler {
         try {
             published = relay.publishPending();
         } catch (RuntimeException failed) {
-            // For example the database. Nothing is lost: the rows are still PENDING.
-            log.warn("Outbox relay pass failed: {}", failed.toString());
+            // For example the database. Nothing is lost: the rows are still PENDING. The class only: the
+            // database's error text can quote a row.
+            log.warn("Outbox relay pass failed: {}", failed.getClass().getName());
             published = false;
         }
         if (published) {

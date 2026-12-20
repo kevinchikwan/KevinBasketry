@@ -26,8 +26,8 @@ class SagaTimerScheduler {
         try {
             timer.pass();
         } catch (RuntimeException failed) {
-            // For example the database: the next pass tries again.
-            log.warn("Saga timer pass failed: {}", failed.toString());
+            // For example the database: the next pass tries again. The class only, as in SagaTimer.
+            log.warn("Saga timer pass failed: {}", failed.getClass().getName());
         }
     }
 }

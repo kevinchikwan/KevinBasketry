@@ -104,8 +104,7 @@ class PendingCardNumberLoggingTests extends OrderServiceTestBase {
                 .as("TRACE lines captured").isGreaterThan(100);
         assertThat(lines).as("Hibernate TRACE lines (outside the held packages)")
                 .anyMatch(line -> line.level().equals("TRACE") && line.isUnder("org.hibernate"));
-        LogLine.assertEachLogged(lines, "org.springframework.orm", "org.springframework.kafka", "com.zaxxer.hikari",
-                "com.basketry");
+        LogLine.assertEachLogged(lines, "org.springframework.kafka", "com.zaxxer.hikari", "com.basketry");
         assertThat(lines).as("a held logger logged below INFO")
                 .noneMatch(line -> (line.level().equals("DEBUG") || line.level().equals("TRACE"))
                         && HELD.stream().anyMatch(line::isUnder));

@@ -40,7 +40,9 @@ class RefusedRowAtRootTraceTests extends DatabaseRefusalTestBase {
      * org.springframework.transaction, HandlerMethod (the exception as the
      * catch-all's argument) and ExceptionHandlerExceptionResolver
      * ("Resolved [...]" with its message). It cannot detect DataSourceUtils
-     * removed, which logs nothing on this path: only ApplicationFileTests does.
+     * removed, which logs nothing on this path (only ApplicationFileTests
+     * does), nor org.springframework.orm.jpa, which prints the exception only
+     * when the commit raises it (RefusedTimerUpdateAtRootTraceTests does).
      */
     @Test
     void noLoggerAtTraceQuotesTheRefusedCouponCode(CapturedOutput output) throws Exception {
@@ -74,6 +76,6 @@ class RefusedRowAtRootTraceTests extends DatabaseRefusalTestBase {
         assertThat(lines.stream().filter(line -> line.level().equals("TRACE")).count())
                 .as("TRACE lines captured").isGreaterThan(100);
         LogLine.assertEachLogged(lines, "org.springframework.web", "org.springframework.security",
-                "org.springframework.orm", "org.hibernate", "com.zaxxer.hikari", "com.basketry");
+                "org.hibernate", "com.zaxxer.hikari", "com.basketry");
     }
 }

@@ -52,13 +52,17 @@ class ApplicationFileTests {
      * On PostgreSQL the database's error text quotes the failing row, the
      * coupon code included (DESIGN.md Section 3, order-service, Unexpected
      * errors), and these print it: Hibernate 7 at WARN, Spring's transaction
-     * support and DataSourceUtils with a rolled-back exception, and Spring MVC
+     * support and DataSourceUtils with a rolled-back exception,
+     * JpaTransactionManager with one the commit itself raised (its whole
+     * package, org.springframework.orm.jpa, is held), and Spring MVC
      * with the exception it hands to the catch-all handler (HandlerMethod's
      * arguments at TRACE, ExceptionHandlerExceptionResolver's "Resolved" at
      * DEBUG). Mutations, each also failing RefusedRowAtRootTraceTests (the
      * coupon code) unless noted: the org.hibernate.orm.jdbc.error line removed
      * (RefusedRowAtDefaultLevelsTests too), or at WARN; the
-     * org.springframework.transaction line removed; the HandlerMethod line
+     * org.springframework.transaction line removed; the
+     * org.springframework.orm.jpa line removed (RefusedTimerUpdateAtRootTraceTests
+     * instead: a checkout's refusal comes before the commit); the HandlerMethod line
      * removed; the ExceptionHandlerExceptionResolver line removed; the
      * DataSourceUtils line removed (this test alone).
      */
@@ -68,6 +72,7 @@ class ApplicationFileTests {
 
         assertThat(application.getProperty("logging.level.org.hibernate.orm.jdbc.error")).isEqualTo("OFF");
         assertThat(application.getProperty("logging.level.org.springframework.transaction")).isEqualTo("INFO");
+        assertThat(application.getProperty("logging.level.org.springframework.orm.jpa")).isEqualTo("INFO");
         assertThat(application.getProperty("logging.level.org.springframework.jdbc.datasource.DataSourceUtils"))
                 .isEqualTo("INFO");
         assertThat(application.getProperty("logging.level.org.springframework.web.method.HandlerMethod"))
