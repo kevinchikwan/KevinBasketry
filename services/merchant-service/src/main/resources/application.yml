@@ -49,6 +49,56 @@ spring:
     problemdetails:
       enabled: true
 
+# The database's error text is in no log line (DESIGN.md Section 3,
+# merchant-service): on PostgreSQL it quotes the duplicate key's value (a login
+# email) or the whole failing row (the name and the login email among it). These loggers
+# print it, or a row's values, at some level, so they are held here, whatever
+# level a debugging session gives their packages (a setting for the exact name
+# below still overrides it):
+# - the database's error text at WARN on org.hibernate.orm.jdbc.error
+#   (Hibernate 7; not SqlExceptionHelper): off;
+# - SQL parameter values (bind) and read values (extract) at TRACE: the whole of
+#   org.hibernate.orm.jdbc is held, so no line here names bind or extract (one
+#   would override the package);
+# - each flushed entity with all its values at DEBUG (org.hibernate.orm.core,
+#   Hibernate 7's name for the old EntityPrinter);
+# - a rolled-back exception with its message, the same database text, at DEBUG
+#   or TRACE (Spring's TransactionInterceptor and DataSourceUtils). The cost:
+#   Spring's transaction debugging is not available in this service unless
+#   these lines are removed;
+# - an exception the commit itself raised, the same database text, at DEBUG
+#   (Spring's JpaTransactionManager; the whole org.springframework.orm.jpa
+#   package is held). The cost: Spring's JPA debugging (a transaction or an
+#   EntityManager opened, committed, rolled back, closed) is not available in
+#   this service unless this line is removed;
+# - every bound value and the failing row at TRACE (the PostgreSQL driver,
+#   org.postgresql; its TRACE also holds the SCRAM login exchange), and a
+#   statement's toString, which the driver fills with its bound values, at
+#   TRACE (Hibernate's statement registry, org.hibernate.orm.resource). The
+#   cost: driver and statement tracing is not available in this service
+#   unless these lines are removed;
+# - the unexpected exception itself, with its message, the same database text,
+#   when Spring MVC hands it to the catch-all handler: as the handler's
+#   argument at TRACE (org.springframework.web.method.HandlerMethod) and as
+#   "Resolved [...]" at DEBUG (ExceptionHandlerExceptionResolver). The cost:
+#   Spring MVC's TRACE line of every handler call's arguments and its DEBUG
+#   line of every handled exception are not available in this service unless
+#   these lines are removed.
+# The service itself logs only an unexpected exception's class
+# (MerchantExceptionHandler).
+logging:
+  level:
+    org.hibernate.orm.jdbc.error: "OFF"
+    org.hibernate.orm.jdbc: INFO
+    org.hibernate.orm.core: INFO
+    org.hibernate.orm.resource: INFO
+    org.postgresql: INFO
+    org.springframework.transaction: INFO
+    org.springframework.orm.jpa: INFO
+    org.springframework.jdbc.datasource.DataSourceUtils: INFO
+    org.springframework.web.method.HandlerMethod: INFO
+    org.springframework.web.servlet.mvc.method.annotation.ExceptionHandlerExceptionResolver: INFO
+
 basketry:
   identity:
     # identity-service: JWKS for token verification, and the internal merchant-link call.

@@ -169,7 +169,7 @@ OutboxEvent                     -- one row per status change (Section 5)
   merchantId, version           -- unique together; merchantId is the Kafka key
   payload                       -- the exact JSON to publish
   status: PENDING | SENT
-  attempts, lastError           -- failed publish attempts so far, and the latest reason
+  attempts, lastError           -- failed publish attempts so far, and the latest failure's class (F0)
   createdAt, sentAt
 ```
 - **`merchantCode`** is `MCH-` followed by the id, zero-padded to at least
@@ -1605,6 +1605,35 @@ the JDK HttpClient.
   means a warning and 503 on onboarding.
 - Neither the key nor the initial password is ever logged, and request
   objects mask the password in `toString`.
+- What a failed call logs (F0): an I/O failure by its class (the
+  cause's, such as `java.net.ConnectException`), a 409 with an unknown code
+  and a 400 that is not a password refusal without identity-service's code
+  or detail (its text, not ours to vouch for), and a failed JWKS fetch (the
+  503) by its class (`IdentityClientLogTests`, `JwksUnreachableTests`).
+
+**Unexpected errors and held loggers** (F0), as identity-service's: anything
+no handler maps is a bare 500 problem detail, logged by class only
+(`MerchantExceptionHandler`), and application.yml holds the standard block
+(`ApplicationFileTests`). On PostgreSQL a refused merchant row's error text
+quotes the login email (the duplicate key, or the whole failing row).
+Onboarding that the database refuses for a reason other than a merchant
+holding the email rethrows the refusal (`MerchantOnboardingService`), so this
+is where it ends. The unmapped answer itself changed with F0, status still
+500: before, Spring Boot's error JSON (`application/json`), with Hibernate's
+WARN and Tomcat's ERROR line printing the failing row at the default levels;
+now `{"title":"Internal Server Error","status":500,"instance":"/merchants"}`
+(`application/problem+json`). `RefusedRowAtDefaultLevelsTests` and
+`RefusedRowAtRootTraceTests` (PostgreSQL only) refuse an onboarding three
+ways (a CHECK added by the test, a 500; a lost race on a duplicate login
+email, the 409 `LOGIN_EMAIL_IN_USE`; a deferred exclusion constraint refusing
+only at the commit, a 500): neither the login email nor the initial password
+is in any log line or answer, at the service's levels and with the ROOT logger
+at TRACE. The outbox relay logs and stores in `lastError` only a failed
+send's exception class, and a failed pass is logged by class
+(`OutboxRelayTests`, `OutboxRelaySchedulerLogTests`). **The cost:** `lastError`
+no longer says why a send failed (before: `Kafka is not reachable: could not
+check the topic`, or Kafka's own message); the class and the service's
+reproduction are what is left.
 
 **catalog-service**
 

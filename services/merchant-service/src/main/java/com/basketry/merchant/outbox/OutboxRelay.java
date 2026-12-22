@@ -23,7 +23,6 @@ import org.springframework.stereotype.Service;
 public class OutboxRelay {
 
     private static final Logger log = LoggerFactory.getLogger(OutboxRelay.class);
-    private static final int MAX_ERROR_LENGTH = 500;
 
     private final OutboxRepository outbox;
     private final EventPublisher publisher;
@@ -42,9 +41,11 @@ public class OutboxRelay {
             try {
                 publisher.publish(Long.toString(event.getMerchantId()), event.getPayload());
             } catch (RuntimeException failed) {
+                // The class only, in the log and in last_error: a send failure's message is a
+                // library's text, not ours to vouch for.
                 log.warn("Could not publish outbox row {} (merchant {}, version {}): {}",
-                        event.getId(), event.getMerchantId(), event.getVersion(), failed.getMessage());
-                outbox.recordFailure(event.getId(), truncated(failed.toString()));
+                        event.getId(), event.getMerchantId(), event.getVersion(), failed.getClass().getName());
+                outbox.recordFailure(event.getId(), failed.getClass().getName());
                 return false;
             }
             outbox.markSent(event.getId(), Instant.now());
@@ -52,7 +53,4 @@ public class OutboxRelay {
         return true;
     }
 
-    private static String truncated(String message) {
-        return message.length() <= MAX_ERROR_LENGTH ? message : message.substring(0, MAX_ERROR_LENGTH);
-    }
 }

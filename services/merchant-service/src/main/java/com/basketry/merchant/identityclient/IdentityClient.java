@@ -74,8 +74,10 @@ public class IdentityClient {
                     .body(call)
                     .exchange((request, response) -> interpret(response, call));
         } catch (ResourceAccessException e) {
+            // The class of the I/O failure, never its message (a URL, a library's text).
+            Throwable cause = e.getCause() == null ? e : e.getCause();
             log.warn("merchant-link for merchantId={} could not reach identity-service: {}",
-                    call.merchantId(), e.getMessage());
+                    call.merchantId(), cause.getClass().getName());
             return Optional.empty();
         }
     }
@@ -117,7 +119,8 @@ public class IdentityClient {
                 return Failed.of(known);
             }
         }
-        log.error("merchant-link for merchantId={} got 409 with unknown code {}", call.merchantId(), code);
+        // Not the code itself: identity-service's text, not ours to vouch for.
+        log.error("merchant-link for merchantId={} got 409 with an unknown code", call.merchantId());
         return Failed.of(LinkErrorCode.LINK_REJECTED);
     }
 
@@ -132,7 +135,8 @@ public class IdentityClient {
         if (call.initialPassword() == null) {
             return Failed.of(LinkErrorCode.INITIAL_PASSWORD_REQUIRED);
         }
-        log.error("merchant-link for merchantId={} got 400: {}", call.merchantId(), body.get("detail"));
+        // Not the detail: identity-service's text, not ours to vouch for.
+        log.error("merchant-link for merchantId={} got 400 that is not a password refusal", call.merchantId());
         return Failed.of(LinkErrorCode.LINK_REJECTED);
     }
 

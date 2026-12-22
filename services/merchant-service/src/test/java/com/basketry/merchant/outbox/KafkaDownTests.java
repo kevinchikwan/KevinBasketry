@@ -37,7 +37,7 @@ class KafkaDownTests extends MerchantServiceTestBase {
         assertThat(outbox.findByMerchantIdOrderByIdAsc(merchant.getId())).singleElement().satisfies(event -> {
             assertThat(event.getStatus()).isEqualTo(OutboxStatus.PENDING);
             assertThat(event.getAttempts()).isEqualTo(1);
-            assertThat(event.getLastError()).contains("Kafka is not reachable");
+            assertThat(event.getLastError()).isEqualTo("java.lang.IllegalStateException");
         });
     }
 }

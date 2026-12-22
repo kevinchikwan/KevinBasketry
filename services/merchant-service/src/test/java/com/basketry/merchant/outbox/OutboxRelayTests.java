@@ -19,6 +19,9 @@ import com.basketry.merchant.support.MerchantServiceTestBase;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,6 +34,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
  * where a test wants it. KafkaRelayTests covers a real broker.
  */
 @TestPropertySource(properties = "basketry.outbox.relay.batch-size=3")
+@ExtendWith(OutputCaptureExtension.class)
 class OutboxRelayTests extends MerchantServiceTestBase {
 
     @Autowired
@@ -101,7 +105,7 @@ class OutboxRelayTests extends MerchantServiceTestBase {
         OutboxEvent failed = events(merchant).getFirst();
         assertThat(failed.getStatus()).isEqualTo(OutboxStatus.PENDING);
         assertThat(failed.getAttempts()).isEqualTo(1);
-        assertThat(failed.getLastError()).contains("broker unreachable");
+        assertThat(failed.getLastError()).isEqualTo("java.lang.IllegalStateException");
         assertThat(failed.getSentAt()).isNull();
 
         assertThat(relay.publishPending()).isTrue();
@@ -112,15 +116,24 @@ class OutboxRelayTests extends MerchantServiceTestBase {
         verify(publisher, times(2)).publish(key(merchant), failed.getPayload());
     }
 
+    /**
+     * A send failure's message is a library's text: the WARN and last_error
+     * hold only the exception's class. Mutations: OutboxRelay logs the
+     * message; OutboxRelay stores the exception's text in last_error.
+     */
     @Test
-    void aVeryLongErrorIsCutToFitTheColumn() throws Exception {
+    void aSendFailureIsLoggedAndStoredByClassOnly(CapturedOutput output) throws Exception {
         Merchant merchant = saveLinked("shop@example.com");
         setActive(merchant, false);
-        doThrow(new IllegalStateException("x".repeat(2000))).when(publisher).publish(anyString(), anyString());
+        doThrow(new IllegalStateException("broker said SENDSENTINEL7Q")).when(publisher)
+                .publish(anyString(), anyString());
 
         assertThat(relay.publishPending()).isFalse();
 
-        assertThat(events(merchant).getFirst().getLastError()).hasSize(500);
+        assertThat(events(merchant).getFirst().getLastError()).isEqualTo("java.lang.IllegalStateException");
+        assertThat(output.getAll())
+                .contains("): java.lang.IllegalStateException")
+                .doesNotContain("SENDSENTINEL7Q");
     }
 
     /** The first row fails, so nothing behind it goes: a later event cannot overtake it. */
