@@ -1374,6 +1374,46 @@ shape for review.
   primary control. There is no OAuth client-credentials flow.
 - *(No endpoint for creating an Admin account exists anywhere in this
   service, or any other. See Section 2 — Admin is seeded via migration.)*
+- **Unexpected errors** (F0). Anything no handler maps (a database refusal
+  other than the ones mapped below, a bug) is a bare 500 problem detail, and
+  only the exception's class is logged, never its message or cause
+  (`IdentityExceptionHandler`): on PostgreSQL a database's error text quotes
+  the duplicate key's value (an email) or the whole failing row, the email
+  and the password hash among it (PostgreSQL cuts each value at 64 bytes; a
+  BCrypt hash is 60). Every answer already mapped is unchanged: a refused
+  registration insert is still the 409 `An account with this email already
+  exists.` whatever the refusal (an F item), and a merchant link's lost race
+  is still retried once. The unmapped answer itself changed with F0, status
+  still 500: before, Spring Boot's error JSON,
+  `{"timestamp":"...","status":500,"error":"Internal Server Error","path":"/internal/accounts/merchant-link"}`
+  (`application/json`), with Hibernate's WARN and Tomcat's ERROR line
+  printing the failing row, the email and the whole hash, at the default
+  levels; now
+  `{"title":"Internal Server Error","status":500,"instance":"/internal/accounts/merchant-link"}`
+  (`application/problem+json`). Both measured over a real port on
+  PostgreSQL.- **Held loggers** (F0), the same as promotion-service's: application.yml
+  holds `org.hibernate.orm.jdbc.error` off, and at INFO `org.hibernate.orm.jdbc`,
+  `org.hibernate.orm.core`, `org.hibernate.orm.resource`, `org.postgresql`,
+  `org.springframework.transaction`, `DataSourceUtils`, the whole
+  `org.springframework.orm.jpa` package, `HandlerMethod` and
+  `ExceptionHandlerExceptionResolver` (`ApplicationFileTests`), with the same
+  cost: that tracing is not available in this service unless those lines are
+  removed. `RefusedRowAtDefaultLevelsTests` and `RefusedRowAtRootTraceTests`
+  (PostgreSQL only) have the database refuse an account row whose email holds
+  a sentinel in three ways: a CHECK added by the test (a registration, a 409,
+  and a merchant link, a 500 after its retry), a lost race on a duplicate
+  email (a 409), and a deferred exclusion constraint refusing only at the
+  commit (a 500). Neither the email, nor the plaintext password, nor a
+  BCrypt hash is in any log line or answer, at the service's levels and with
+  the ROOT logger at TRACE. Without the `org.hibernate.orm.jdbc.error` line,
+  Hibernate's WARN prints `Failing row contains (3, buyer-...@example.com,
+  $2a$10$..., t, null, f, ...)` with the whole hash.
+- **The merchant.status.changed dead letter** (F0). The log line names the
+  exception's class and only our own message (an
+  `InvalidMerchantStatusEventException`'s), as catalog-service's; any other
+  message is replaced by a fixed text. The dead letter's exception headers
+  are still Spring's defaults, the message and stack trace included (an F
+  item): the event holds only ids, a flag and versions.
 
 **merchant-service**
 

@@ -1,0 +1,59 @@
+package com.basketry.identity.config;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.Properties;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.config.YamlPropertiesFactoryBean;
+import org.springframework.core.io.ClassPathResource;
+
+/** application.yml read from the file itself: the levels a test context sets would hide a missing line. */
+class ApplicationFileTests {
+    /**
+     * The loggers that print the database's error text or a row's values at
+     * some level are held, whatever level a debugging session gives their
+     * packages: Hibernate 7's org.hibernate.orm.jdbc.error (the error text,
+     * at WARN) off; SQL parameter and read values (the whole of
+     * org.hibernate.orm.jdbc), whole entities (org.hibernate.orm.core), a
+     * statement's toString (org.hibernate.orm.resource), the driver
+     * (org.postgresql), Spring's rollback lines, an exception the commit raised
+     * (the whole of org.springframework.orm.jpa), and Spring MVC's two lines
+     * that print the exception handed to the catch-all handler (HandlerMethod's
+     * arguments at TRACE, ExceptionHandlerExceptionResolver's "Resolved" at
+     * DEBUG) at INFO. No line names bind or extract: one would override the
+     * package. RefusedRowAtDefaultLevelsTests and RefusedRowAtRootTraceTests
+     * show they hold. Mutations: org.hibernate.orm.jdbc.error at WARN; the
+     * org.hibernate.orm.jdbc line removed; a bind line at TRACE; the
+     * org.hibernate.orm.core line removed; the org.hibernate.orm.resource line
+     * removed; the org.postgresql line removed; the
+     * org.springframework.transaction line removed; the
+     * org.springframework.orm.jpa line removed; DataSourceUtils at DEBUG;
+     * HandlerMethod at TRACE; ExceptionHandlerExceptionResolver at DEBUG.
+     */
+    @Test
+    void loggersThatPrintValuesAreHeld() {
+        YamlPropertiesFactoryBean yaml = new YamlPropertiesFactoryBean();
+        yaml.setResources(new ClassPathResource("application.yml"));
+        Properties application = yaml.getObject();
+
+        assertThat(application.getProperty("logging.level.org.hibernate.orm.jdbc.error")).isEqualTo("OFF");
+        assertThat(application.getProperty("logging.level.org.hibernate.orm.jdbc")).isEqualTo("INFO");
+        assertThat(application.getProperty("logging.level.org.hibernate.orm.jdbc.bind")).isNull();
+        assertThat(application.getProperty("logging.level.org.hibernate.orm.jdbc.extract")).isNull();
+        assertThat(application.getProperty("logging.level.org.hibernate.orm.core")).isEqualTo("INFO");
+        assertThat(application.getProperty("logging.level.org.hibernate.orm.resource")).isEqualTo("INFO");
+        assertThat(application.getProperty("logging.level.org.postgresql")).isEqualTo("INFO");
+        assertThat(application.getProperty("logging.level.org.springframework.transaction")).isEqualTo("INFO");
+        assertThat(application.getProperty("logging.level.org.springframework.orm.jpa")).isEqualTo("INFO");
+        assertThat(application.getProperty("logging.level.org.springframework.jdbc.datasource.DataSourceUtils"))
+                .isEqualTo("INFO");
+        assertThat(application.getProperty("logging.level.org.springframework.web.method.HandlerMethod"))
+                .isEqualTo("INFO");
+        assertThat(application.getProperty(
+                "logging.level.org.springframework.web.servlet.mvc.method.annotation.ExceptionHandlerExceptionResolver"))
+                .isEqualTo("INFO");
+        // Names that Hibernate 7 no longer logs under: a pin on them would hold nothing.
+        assertThat(application.getProperty("logging.level.org.hibernate.engine.jdbc.spi.SqlExceptionHelper")).isNull();
+        assertThat(application.getProperty("logging.level.org.hibernate.internal.util.EntityPrinter")).isNull();
+    }
+}

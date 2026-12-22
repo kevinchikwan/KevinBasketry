@@ -24,11 +24,14 @@ import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.stubbing.Stubber;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.KafkaHeaders;
@@ -51,6 +54,7 @@ import org.springframework.transaction.CannotCreateTransactionException;
         "basketry.merchant-status.consumer.enabled=true",
         "basketry.merchant-status.retry-initial=5ms",
         "basketry.merchant-status.retry-max=20ms"})
+@ExtendWith(OutputCaptureExtension.class)
 class MerchantStatusKafkaTests {
 
     static final String TOPIC = "merchant.status.changed";
@@ -216,16 +220,25 @@ class MerchantStatusKafkaTests {
         assertNoDeadLetters();
     }
 
-    /** A bug is not a database failure: it must not block the partition. */
+    /**
+     * A bug is not a database failure: it must not block the partition. The
+     * log line names the exception's class, never its message: a library's
+     * message is not ours to vouch for. Mutation: the line logs the exception
+     * the listener threw, with its message.
+     */
     @Test
-    void anUnexpectedFailureGoesToTheDeadLetterTopicInsteadOfBlocking() throws Exception {
+    void anUnexpectedFailureGoesToTheDeadLetterTopicInsteadOfBlocking(CapturedOutput output) throws Exception {
         String first = event(merchant, false, 1);
-        doThrow(new IllegalStateException("a bug")).when(handler).handle(first);
+        doThrow(new IllegalStateException("a bug quoting UNEXPECTEDSENTINEL")).when(handler).handle(first);
 
         publish(key, first);
         publish(key, event(merchant, true, 2));
 
         awaitVersion(2);
         assertThat(deadLetters(1).getFirst().value()).isEqualTo(first);
+        assertThat(output.getAll())
+                .contains(" to " + DEAD_LETTERS + ": java.lang.IllegalStateException: "
+                        + MerchantStatusConsumerConfig.UNEXPECTED)
+                .doesNotContain("UNEXPECTEDSENTINEL");
     }
 }

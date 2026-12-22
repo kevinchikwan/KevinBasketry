@@ -14,6 +14,7 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.listener.ConsumerAwareRecordRecoverer;
 import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
 import org.springframework.kafka.listener.DefaultErrorHandler;
+import org.springframework.kafka.listener.ListenerExecutionFailedException;
 import org.springframework.transaction.TransactionException;
 import org.springframework.util.backoff.BackOff;
 import org.springframework.util.backoff.ExponentialBackOff;
@@ -31,6 +32,10 @@ import org.springframework.util.backoff.FixedBackOff;
  *       skipping could lose a deactivation for good.</li>
  *   <li>If the dead-letter publish fails, the record is tried again, not
  *       dropped.</li>
+ *   <li>The log line names the exception's class and only a message of ours
+ *       (as catalog-service's): any other message, a library's, is not ours to
+ *       vouch for. The dead letter's exception headers are still Spring's
+ *       defaults, with message and stack trace (an F item).</li>
  * </ul>
  */
 @Configuration(proxyBeanMethods = false)
@@ -38,6 +43,7 @@ import org.springframework.util.backoff.FixedBackOff;
 class MerchantStatusConsumerConfig {
 
     private static final Logger log = LoggerFactory.getLogger(MerchantStatusConsumerConfig.class);
+    static final String UNEXPECTED = "an unexpected error, its message not logged";
 
     /** Read by {@link KafkaAdmin#initialize()}, on first use: startup never touches Kafka. */
     @Bean
@@ -57,8 +63,9 @@ class MerchantStatusConsumerConfig {
         DeadLetterPublishingRecoverer publisher = new DeadLetterPublishingRecoverer(kafka,
                 (record, failure) -> new TopicPartition(properties.deadLetterTopic(), -1));
         ConsumerAwareRecordRecoverer recoverer = (record, consumer, failure) -> {
-            log.error("Sending record {}-{}@{} to {}: {}", record.topic(), record.partition(), record.offset(),
-                    properties.deadLetterTopic(), failure.toString());
+            Throwable reported = reported(failure);
+            log.error("Sending record {}-{}@{} to {}: {}: {}", record.topic(), record.partition(), record.offset(),
+                    properties.deadLetterTopic(), reported.getClass().getName(), safeMessage(reported));
             if (!admin.initialize()) {
                 throw new IllegalStateException("Kafka is not reachable: could not check the dead-letter topic");
             }
@@ -88,5 +95,24 @@ class MerchantStatusConsumerConfig {
             }
         }
         return false;
+    }
+
+    /** The exception the listener threw, without the container's wrapper (as catalog-service). */
+    static Throwable reported(Throwable failure) {
+        Throwable reported = failure;
+        while (reported instanceof ListenerExecutionFailedException && reported.getCause() != null) {
+            reported = reported.getCause();
+        }
+        return reported;
+    }
+
+    /**
+     * A refusal's own message (InvalidMerchantStatusEventException: a fixed
+     * text, or the schemaVersion or Jackson's message about the value, which
+     * holds only ids, a flag and versions). Any other message is not ours to
+     * vouch for, so the log line has a fixed text instead (as catalog-service).
+     */
+    static String safeMessage(Throwable reported) {
+        return reported instanceof InvalidMerchantStatusEventException invalid ? invalid.getMessage() : UNEXPECTED;
     }
 }
