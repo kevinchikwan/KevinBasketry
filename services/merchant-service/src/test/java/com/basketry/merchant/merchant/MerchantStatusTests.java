@@ -16,7 +16,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
@@ -28,6 +31,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * PATCH /merchants/{code} with {@code active} (FR-A3): the 409 while PENDING,
  * the no-op, and the outbox row that shares the PATCH's transaction.
  */
+@ExtendWith(OutputCaptureExtension.class)
 class MerchantStatusTests extends MerchantServiceTestBase {
 
     @Autowired
@@ -230,17 +234,25 @@ class MerchantStatusTests extends MerchantServiceTestBase {
         assertThat(events(merchant)).isEmpty();
     }
 
-    /** The other direction: the outbox row cannot be written, so nothing of the PATCH survives. */
+    /**
+     * The other direction: the outbox row cannot be written, so nothing of the
+     * PATCH survives. The row set up here is the only refusal the PATCH can
+     * meet; the catch-all answers the bare 500 and logs only the class (F0).
+     */
     @Test
-    void aFailedEventWriteRollsBackTheWholePatch() {
+    void aFailedEventWriteRollsBackTheWholePatch(CapturedOutput output) throws Exception {
         Merchant merchant = saveLinked("shop@example.com");
         // Takes the (merchant_id, version) that the PATCH is about to use.
         jdbc.update("INSERT INTO outbox_event (id, event_id, merchant_id, version, payload, status, created_at)"
                         + " VALUES (NEXTVAL('outbox_event_id_seq'), ?, ?, 1, '{}', 'SENT', CURRENT_TIMESTAMP)",
                 UUID.randomUUID(), merchant.getId());
+        int from = output.getAll().length();
 
-        assertThatThrownBy(() -> patchAsAdmin(merchant, "{\"active\":false,\"commissionRate\":9}"))
-                .rootCause().hasMessageContainingAll("uq_outbox_event_merchant_version");
+        patchAsAdmin(merchant, "{\"active\":false,\"commissionRate\":9}")
+                .andExpect(status().isInternalServerError());
+
+        assertThat(output.getAll().substring(from).lines()).anyMatch(line -> line.endsWith(
+                "Unexpected error: org.springframework.dao.DataIntegrityViolationException"));
 
         Merchant after = reload(merchant);
         assertThat(after.isActive()).isTrue();

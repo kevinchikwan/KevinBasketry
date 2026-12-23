@@ -2587,10 +2587,12 @@ and catalog-service consume it, see below):
     all the others.
   - **Kafka down.** The row stays `PENDING`, with `attempts` and `lastError`
     updated, and the relay waits 1, 2, 4 … up to 60 s between attempts, resetting
-    on success. There is no `FAILED` status, because giving up on a row would
-    lose the event. Nothing is lost while the database keeps the row: on
-    Postgres it survives restarts, on H2 it does not (Section 7, Local
-    development).
+    on success. `lastError` holds only the failed send's exception class, never
+    its message, because a message can quote a row or a URL (F0); every other
+    service's outbox follows this rule as its F0 commit lands. There is no
+    `FAILED` status, because giving up on a row would lose the event. Nothing
+    is lost while the database keeps the row: on Postgres it survives
+    restarts, on H2 it does not (Section 7, Local development).
   - **Crash after the send, before the mark.** The row is sent again, the same
     bytes, and consumers drop it by `version`.
   - **Two instances.** There is no leader lock. A rolling update can briefly
