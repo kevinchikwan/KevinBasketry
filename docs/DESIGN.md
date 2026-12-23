@@ -612,7 +612,9 @@ OutboxEvent                     -- one row per result to publish (Section 5)
   id (PK), eventId (unique), topic
   messageKey                    -- the orderId
   payload                       -- the exact JSON to publish
-  status: PENDING | SENT, attempts, lastError, createdAt, sentAt
+  status: PENDING | SENT
+  attempts, lastError           -- failed publish attempts so far, and the latest failure's class (F0)
+  createdAt, sentAt
 ```
 An approved authorization is captured immediately (authorize + capture
 in one step). A refund of an `APPROVED` transaction always succeeds and
@@ -2048,6 +2050,12 @@ account); identity-service never issues another, so any other is a 401.
 - The only HTTP endpoint is actuator's `GET /actuator/health`, for probes. It
   shows the status and the probe groups, never details (database, disk), and no
   other actuator endpoint is exposed.
+- **No catch-all exception handler (F0).** With no controller, no request can
+  reach the database, so there is nothing for one to catch; an unknown path
+  (404) and a wrong method on the health endpoint (405) keep Spring Boot's
+  error JSON. If payment-service ever gets a controller, the catch-all (as
+  merchant-service's: a bare 500 problem detail, the exception logged by class
+  only) comes in the same commit as that controller.
 
 **promotion-service**
 - **The coupon endpoints** (FR-M10, FR-A9; ROADMAP A7), for the Merchant portal
@@ -2842,13 +2850,37 @@ payment-service; the requests that cause them are below):
   are not written, because a Jackson message in a cause can quote the number;
   the parser's exceptions carry only a line and column, and no Jackson cause.
   Spring Kafka logs records by their topic, partition and offset only, and the
-  error handler logs the same safe message. A test sends a sentinel number down
+  error handler logs a rejection's safe message, and an unexpected exception
+  by its class only (F0). A test sends a sentinel number down
   every listener path and checks every dead-letter header and key, every log line
   and every stored value.
 - **Never run these loggers at TRACE**, here or in any service that handles the
   request topics: `org.apache.kafka.clients` and
   `org.springframework.kafka.core.DefaultKafkaProducerFactory`. Both print whole
   records, card number included, and no setting of ours can stop them.
+- **Held loggers (F0).** application.yml holds the loggers that print the
+  database's error text, and so a refused row (order, merchant, amount, the
+  card's last 4 digits), at any level a debugging session gives their packages:
+  Hibernate's `org.hibernate.orm.jdbc.error` off; `org.hibernate.orm.jdbc`,
+  `org.hibernate.orm.core`, `org.hibernate.orm.resource`, `org.postgresql`,
+  `org.springframework.transaction`, `org.springframework.orm.jpa` and
+  `DataSourceUtils` at INFO; Spring MVC's `HandlerMethod` and
+  `ExceptionHandlerExceptionResolver` at INFO too, for a controller added
+  later. And Spring Messaging's `org.springframework.messaging.handler.HandlerMethod`
+  at INFO: at TRACE it prints every listener call's arguments, the whole
+  `ConsumerRecord` with a charge request's card number, which Spring Kafka's
+  record formatter does not reach. The cost: Hibernate's, the driver's,
+  Spring's transaction and JPA debugging, and Spring Messaging's TRACE line of
+  each listener call's arguments are not available in this service unless
+  these lines are removed. `RefusedRowAtDefaultLevelsTests` and
+  `RefusedRowAtRootTraceTests` (PostgreSQL only) refuse a charge's row three
+  ways (a CHECK added by the test, a lost race on `(orderId, merchantId)`, a
+  deferred exclusion constraint refusing only at the commit), each called
+  directly and through the listener: neither the card number, nor the refused
+  amount, nor the database's error text is in any log line, at the service's
+  levels and with the ROOT logger at TRACE (the Kafka client and
+  `DefaultKafkaProducerFactory` kept at DEBUG, as above). The relay and its
+  scheduler log a failure by class only, and `lastError` holds the class only.
 - **A failed send is logged with its topic and key only**, by payment-service's
   own producer listener: Spring Boot's default one logs up to 100 characters of
   the value at ERROR, which for a dead-lettered charge request can be the card

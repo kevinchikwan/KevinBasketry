@@ -29,8 +29,11 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.stubbing.Stubber;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.ApplicationContext;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
@@ -49,6 +52,7 @@ import org.springframework.transaction.CannotCreateTransactionException;
  * here, as order-service would; everything else only if the service creates
  * it. Every test uses its own orders, because the context is shared.
  */
+@ExtendWith(OutputCaptureExtension.class)
 @EmbeddedKafka(
         topics = {PaymentRequestKafkaTests.CHARGE_TOPIC, PaymentRequestKafkaTests.REFUND_TOPIC},
         partitions = 3,
@@ -260,12 +264,18 @@ class PaymentRequestKafkaTests extends PaymentServiceTestBase {
         assertNoDeadLetter(CHARGE_DLT, order);
     }
 
-    /** A bug is not a database failure: it must not block the partition. */
+    /**
+     * A bug is not a database failure: it must not block the partition. Its
+     * message is in neither the dead letter nor the log line, which names the
+     * class only (F0). Mutation: the line given the exception again (its
+     * message and stack trace).
+     */
     @Test
-    void anUnexpectedFailureIsDeadLetteredWithoutItsMessage() throws Exception {
+    void anUnexpectedFailureIsDeadLetteredWithoutItsMessage(CapturedOutput output) throws Exception {
         long order = newOrder();
         doThrow(new IllegalStateException("a bug that quotes 4000000000000002"))
                 .when(spiedPayments).authorize(argThat(command -> command.orderId() == order));
+        int from = output.getAll().length();
 
         send(CHARGE_TOPIC, order, chargeRequest(order, 3, "25.50", APPROVED_CARD));
         send(CHARGE_TOPIC, order, chargeRequest(order + 1_000_000, 3, "1.00", APPROVED_CARD));
@@ -277,6 +287,9 @@ class PaymentRequestKafkaTests extends PaymentServiceTestBase {
         assertThat(TopicReader.header(deadLetter, KafkaHeaders.DLT_EXCEPTION_MESSAGE))
                 .isEqualTo(PaymentRequestConsumerConfig.UNEXPECTED);
         await().atMost(PATIENCE).until(() -> transactionsOf(order + 1_000_000).size() == 1);
+        String logged = output.getAll().substring(from);
+        assertThat(logged).contains(" to " + CHARGE_DLT + " after an unexpected error: java.lang.IllegalStateException");
+        assertThat(logged).doesNotContain("a bug that quotes").doesNotContain("4000000000000002");
     }
 
     /** The dead-letter publish failing (here: the topics cannot be checked) keeps the record. */

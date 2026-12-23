@@ -6,10 +6,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.basketry.payment.card.CardAuthorizer;
 import com.basketry.payment.outbox.PaymentResultOutbox;
 import com.basketry.payment.payment.ChargeOutcome.Charged;
+import com.basketry.payment.support.LogLevelsRestored;
 import com.basketry.payment.support.PaymentServiceTestBase;
 import java.math.BigDecimal;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -29,6 +31,11 @@ import org.springframework.transaction.PlatformTransactionManager;
         "logging.level.org.hibernate.SQL=DEBUG",
         "logging.level.org.hibernate.orm.jdbc.bind=TRACE"})
 class CardNumberLeakTests extends PaymentServiceTestBase {
+
+    /** The levels this class sets are put back afterwards: later classes run in the same JVM. */
+    @RegisterExtension
+    static final LogLevelsRestored LEVELS = new LogLevelsRestored("com.basketry", "org.hibernate.SQL",
+            "org.hibernate.orm.jdbc.bind");
 
     /** Approved by the mock (not in its table) and used nowhere else. */
     private static final String SENTINEL = "4929117300568841";

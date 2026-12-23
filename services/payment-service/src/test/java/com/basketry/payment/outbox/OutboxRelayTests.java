@@ -18,9 +18,12 @@ import com.basketry.payment.support.PaymentServiceTestBase;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -29,6 +32,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
  * The relay's decisions, with a fake publisher so a failure happens exactly
  * where a test wants it. KafkaRelayTests covers a real broker.
  */
+@ExtendWith(OutputCaptureExtension.class)
 @TestPropertySource(properties = "basketry.outbox.relay.batch-size=3")
 class OutboxRelayTests extends PaymentServiceTestBase {
 
@@ -104,7 +108,7 @@ class OutboxRelayTests extends PaymentServiceTestBase {
         OutboxEvent failed = outboxRows().getFirst();
         assertThat(failed.getStatus()).isEqualTo(OutboxStatus.PENDING);
         assertThat(failed.getAttempts()).isEqualTo(1);
-        assertThat(failed.getLastError()).contains("broker unreachable");
+        assertThat(failed.getLastError()).isEqualTo("java.lang.IllegalStateException");
         assertThat(outboxRows()).allSatisfy(row -> assertThat(row.getStatus()).isEqualTo(OutboxStatus.PENDING));
 
         assertThat(relay.publishPending()).isTrue();
@@ -116,15 +120,26 @@ class OutboxRelayTests extends PaymentServiceTestBase {
         assertThat(outboxRows()).allSatisfy(row -> assertThat(row.getStatus()).isEqualTo(OutboxStatus.SENT));
     }
 
+    /**
+     * A failed send is logged and stored by its exception's class only: a
+     * message can quote a row or a URL (F0). Mutations: the log line given the
+     * message again; lastError given the message again.
+     */
     @Test
-    void aVeryLongErrorIsCutToFitTheColumn() {
+    void aSendFailureIsLoggedAndStoredByClassOnly(CapturedOutput output) {
         payments.authorize(charge(7, 3, "25.50", APPROVED_CARD));
-        doThrow(new IllegalStateException("x".repeat(2000)))
+        long id = outboxRows().getFirst().getId();
+        doThrow(new IllegalStateException("UNEXPECTEDSENTINEL at http://127.0.0.1:1"))
                 .when(publisher).publish(anyString(), anyString(), anyString());
+        int from = output.getAll().length();
 
         assertThat(relay.publishPending()).isFalse();
 
-        assertThat(outboxRows().getFirst().getLastError()).hasSize(500);
+        String logged = output.getAll().substring(from);
+        assertThat(logged).contains("Could not publish outbox row " + id + " (" + CHARGED
+                + ", order 7): java.lang.IllegalStateException");
+        assertThat(logged).doesNotContain("UNEXPECTEDSENTINEL").doesNotContain("127.0.0.1");
+        assertThat(outboxRows().getFirst().getLastError()).isEqualTo("java.lang.IllegalStateException");
     }
 
     /** Oldest first across passes: a batch of 3 leaves the 4th for the next pass. */

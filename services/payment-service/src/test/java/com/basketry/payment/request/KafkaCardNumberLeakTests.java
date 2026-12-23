@@ -9,6 +9,7 @@ import static org.mockito.Mockito.doThrow;
 import com.basketry.payment.outbox.OutboxStatus;
 import com.basketry.payment.outbox.PaymentResultEvents;
 import com.basketry.payment.payment.PaymentService;
+import com.basketry.payment.support.LogLevelsRestored;
 import com.basketry.payment.support.PaymentServiceTestBase;
 import com.basketry.payment.support.TopicReader;
 import java.util.List;
@@ -16,6 +17,7 @@ import java.util.Set;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -56,6 +58,12 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
         "logging.level.org.hibernate.SQL=DEBUG",
         "logging.level.org.hibernate.orm.jdbc.bind=TRACE"})
 class KafkaCardNumberLeakTests extends PaymentServiceTestBase {
+
+    /** The levels this class sets are put back afterwards: later classes run in the same JVM. */
+    @RegisterExtension
+    static final LogLevelsRestored LEVELS = new LogLevelsRestored("com.basketry", "org.springframework.kafka",
+            "org.springframework.kafka.core.DefaultKafkaProducerFactory", "org.apache.kafka", "org.hibernate.SQL",
+            "org.hibernate.orm.jdbc.bind");
 
     /** Approved by the mock (not in its table); the same sentinels as CardNumberLeakTests. */
     private static final String SENTINEL = "4929117300568841";

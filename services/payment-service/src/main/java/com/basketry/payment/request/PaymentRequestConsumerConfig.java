@@ -88,8 +88,11 @@ class PaymentRequestConsumerConfig {
                         record.offset(), deadLetterTopicOf(record), reported.getClass().getSimpleName(),
                         reported.getMessage());
             } else {
-                log.error("Sending record {}-{}@{} to {} after an unexpected error", record.topic(),
-                        record.partition(), record.offset(), deadLetterTopicOf(record), reported);
+                // By class only: the message or a cause (a Jackson message, the database's
+                // error text) can quote the card number or a row (F0).
+                log.error("Sending record {}-{}@{} to {} after an unexpected error: {}", record.topic(),
+                        record.partition(), record.offset(), deadLetterTopicOf(record),
+                        reported.getClass().getName());
             }
             if (!admin.initialize()) {
                 throw new IllegalStateException("Kafka is not reachable: could not check the dead-letter topics");

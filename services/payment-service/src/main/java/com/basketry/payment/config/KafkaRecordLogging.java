@@ -28,7 +28,10 @@ import org.springframework.kafka.support.ProducerListener;
  *
  * <p>Neither covers the Kafka client's own TRACE logging
  * ({@code org.apache.kafka.clients}), which prints whole records: never run it
- * at TRACE (DESIGN.md Section 5).
+ * at TRACE (DESIGN.md Section 5). Nor Spring Messaging's
+ * {@code org.springframework.messaging.handler.HandlerMethod}, which prints
+ * every listener call's arguments, the whole ConsumerRecord, at TRACE:
+ * application.yml holds it at INFO (RefusedRowAtRootTraceTests).
  */
 @Configuration(proxyBeanMethods = false)
 class KafkaRecordLogging {

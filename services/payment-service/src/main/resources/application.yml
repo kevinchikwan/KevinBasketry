@@ -74,6 +74,55 @@ management:
     health:
       show-details: never
 
+# Loggers that print the database's error text, and so a refused or bound row
+# (a charge's order, merchant, amount and card's last 4 digits), held whatever
+# level a debugging session gives their packages (F0). The full card number is
+# never in a row; KafkaRecordLogging keeps it out of Spring Kafka's lines.
+# - the error text itself, at WARN (Hibernate 7's org.hibernate.orm.jdbc.error),
+#   off. The cost: a refused statement is not logged by Hibernate at all; the
+#   listener's retry line and the exception's class are what is left;
+# - bound and read values at TRACE, and the SQL error at DEBUG (the rest of
+#   org.hibernate.orm.jdbc), and whole entities at DEBUG (org.hibernate.orm.core).
+#   The cost: Hibernate's parameter and entity debugging is not available in
+#   this service unless these lines are removed;
+# - a rolled-back exception with its message, the same database text, at DEBUG
+#   or TRACE (Spring's TransactionInterceptor and DataSourceUtils). The cost:
+#   Spring's transaction debugging is not available in this service unless
+#   these lines are removed;
+# - an exception the commit itself raised, the same database text, at DEBUG
+#   (Spring's JpaTransactionManager; the whole org.springframework.orm.jpa
+#   package is held). The cost: Spring's JPA debugging is not available in
+#   this service unless this line is removed;
+# - every bound value and the failing row at TRACE (the PostgreSQL driver,
+#   org.postgresql; its TRACE also holds the SCRAM login exchange), and a
+#   statement's toString, which the driver fills with its bound values, at
+#   TRACE (org.hibernate.orm.resource). The cost: driver and statement tracing
+#   is not available in this service unless these lines are removed;
+# - Spring MVC's two lines that print an exception handed to an exception
+#   handler (HandlerMethod at TRACE, ExceptionHandlerExceptionResolver at
+#   DEBUG). This service has no controller and no catch-all handler, so
+#   nothing reaches them today; they are held so that a controller added later
+#   starts with them held (DESIGN.md Section 3, payment-service);
+# - every listener call's arguments at TRACE, the whole ConsumerRecord with its
+#   value, and so a charge request's full card number (Spring Messaging's
+#   org.springframework.messaging.handler.HandlerMethod, which Spring Kafka's
+#   record formatter does not reach; RefusedRowAtRootTraceTests). The cost:
+#   Spring Messaging's TRACE line of each listener call's arguments is not
+#   available in this service unless this line is removed.
+logging:
+  level:
+    org.hibernate.orm.jdbc.error: "OFF"
+    org.hibernate.orm.jdbc: INFO
+    org.hibernate.orm.core: INFO
+    org.hibernate.orm.resource: INFO
+    org.postgresql: INFO
+    org.springframework.transaction: INFO
+    org.springframework.orm.jpa: INFO
+    org.springframework.jdbc.datasource.DataSourceUtils: INFO
+    org.springframework.web.method.HandlerMethod: INFO
+    org.springframework.web.servlet.mvc.method.annotation.ExceptionHandlerExceptionResolver: INFO
+    org.springframework.messaging.handler.HandlerMethod: INFO
+
 basketry:
   # The result topics and the relay that publishes the outbox rows.
   outbox:

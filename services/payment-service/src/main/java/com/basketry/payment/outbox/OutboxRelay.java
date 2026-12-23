@@ -28,7 +28,6 @@ import org.springframework.stereotype.Service;
 public class OutboxRelay {
 
     private static final Logger log = LoggerFactory.getLogger(OutboxRelay.class);
-    private static final int MAX_ERROR_LENGTH = 500;
 
     private final OutboxRepository outbox;
     private final ResultPublisher publisher;
@@ -47,17 +46,14 @@ public class OutboxRelay {
             try {
                 publisher.publish(event.getTopic(), event.getMessageKey(), event.getPayload());
             } catch (RuntimeException failed) {
+                // By class only, in the log and in lastError: a message can quote a row or a URL (F0).
                 log.warn("Could not publish outbox row {} ({}, order {}): {}",
-                        event.getId(), event.getTopic(), event.getMessageKey(), failed.getMessage());
-                outbox.recordFailure(event.getId(), truncated(failed.toString()));
+                        event.getId(), event.getTopic(), event.getMessageKey(), failed.getClass().getName());
+                outbox.recordFailure(event.getId(), failed.getClass().getName());
                 return false;
             }
             outbox.markSent(event.getId(), Instant.now());
         }
         return true;
-    }
-
-    private static String truncated(String message) {
-        return message.length() <= MAX_ERROR_LENGTH ? message : message.substring(0, MAX_ERROR_LENGTH);
     }
 }

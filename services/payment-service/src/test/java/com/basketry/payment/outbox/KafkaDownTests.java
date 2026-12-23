@@ -38,7 +38,7 @@ class KafkaDownTests extends PaymentServiceTestBase {
         assertThat(outboxRows()).singleElement().satisfies(event -> {
             assertThat(event.getStatus()).isEqualTo(OutboxStatus.PENDING);
             assertThat(event.getAttempts()).isEqualTo(1);
-            assertThat(event.getLastError()).contains("Kafka is not reachable");
+            assertThat(event.getLastError()).isEqualTo("java.lang.IllegalStateException");
         });
     }
 }
