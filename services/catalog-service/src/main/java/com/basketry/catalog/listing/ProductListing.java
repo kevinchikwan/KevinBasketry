@@ -95,7 +95,8 @@ public class ProductListing {
         try {
             return Optional.of(json.readValue(page, CachedPage.class));
         } catch (JacksonException unreadable) {
-            log.warn("Ignored an unreadable cached listing page: {}", unreadable.getOriginalMessage());
+            // By class only: Jackson's message can quote the page (F0).
+            log.warn("Ignored an unreadable cached listing page: {}", unreadable.getClass().getName());
             return Optional.empty();
         }
     }

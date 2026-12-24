@@ -59,9 +59,9 @@ class ColumnLimitsTests extends CatalogServiceTestBase {
         assertThat(merchantStatusRepository.findById(MAX_ID).orElseThrow().getVersion()).isEqualTo(MAX_ID);
     }
 
-    /** The relay cuts last_error to 500 characters, and the column holds that much. */
+    /** The column holds 500 characters; the relay stores only a status or a class name (F0), far shorter. */
     @Test
-    void aLongErrorIsCutToItsColumn() {
+    void theLastErrorColumnHolds500Characters() {
         long id = givenProduct(MERCHANT, "Tea").id();
 
         stockRowRequests.recordFailure(id, "e".repeat(500));

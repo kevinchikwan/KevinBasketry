@@ -12,6 +12,9 @@ import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
@@ -19,6 +22,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * database behind the service's back (no invalidation) is how these tests see
  * whether a listing came from the cache.
  */
+@ExtendWith(OutputCaptureExtension.class)
 class ListingCacheTests extends CatalogServiceTestBase {
 
     private static ProductChanges price(String value) {
@@ -209,15 +213,21 @@ class ListingCacheTests extends CatalogServiceTestBase {
         assertThat(priceIn(own.publicListing(), tea)).as("after the TTL").isEqualByComparingTo("3.00");
     }
 
-    /** A page that cannot be read is a miss and is overwritten. Mutation: let the read failure propagate. */
+    /**
+     * A page that cannot be read is a miss and is overwritten. The WARN names
+     * the failure's class: Jackson's message quotes the page (F0). Mutations:
+     * let the read failure propagate; log Jackson's message.
+     */
     @Test
-    void anUnreadableCachedPageIsAMiss() {
+    void anUnreadableCachedPageIsAMiss(CapturedOutput output) {
         long tea = givenProduct(MERCHANT, "Tea", "2.50").id();
         cache.put(CacheKeys.pageKey(CacheKeys.ALL, cache.version(CacheKeys.ALL), Optional.empty(), 0, 20),
-                "{not json", Duration.ofSeconds(60));
+                "pagesentinel7q", Duration.ofSeconds(60));
 
         assertThat(priceIn(publicListing(), tea)).isEqualByComparingTo("2.50");
         changePriceInTheDatabaseOnly(tea, "9.99");
         assertThat(priceIn(publicListing(), tea)).as("the page was stored again").isEqualByComparingTo("2.50");
+        assertThat(output).contains("Ignored an unreadable cached listing page: tools.jackson.core.")
+                .doesNotContain("pagesentinel7q");
     }
 }

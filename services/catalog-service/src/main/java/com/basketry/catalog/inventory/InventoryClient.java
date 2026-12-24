@@ -2,6 +2,7 @@ package com.basketry.catalog.inventory;
 
 import com.basketry.catalog.config.InternalApiKey;
 import com.basketry.catalog.inventory.StockRowAnswer.Kind;
+import java.io.IOException;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -13,6 +14,7 @@ import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
@@ -51,7 +53,7 @@ public class InventoryClient {
                     .body(Map.of("productId", productId, "merchantId", merchantId))
                     .exchange((request, response) -> interpret(response.getStatusCode(), readBody(response)));
         } catch (RestClientException unreachable) {
-            return new StockRowAnswer(Kind.RETRY, "inventory-service unreachable: " + unreachable.getMessage());
+            return new StockRowAnswer(Kind.RETRY, failureOf(unreachable));
         }
     }
 
@@ -74,15 +76,26 @@ public class InventoryClient {
                     .exchange((request, response) -> {
                         if (response.getStatusCode().value() != 200) {
                             throw new InventoryUnavailableException(
-                                    "inventory-service answered " + response.getStatusCode().value());
+                                    response.getStatusCode().value() + " from inventory-service");
                         }
                         return response.bodyTo(JSON_OBJECT);
                     });
         } catch (RestClientException unreachable) {
-            throw new InventoryUnavailableException("inventory-service unreachable: " + unreachable.getMessage(),
-                    unreachable);
+            throw new InventoryUnavailableException(failureOf(unreachable), unreachable);
         }
         return quantities(body);
+    }
+
+    /**
+     * A failed connection by the I/O failure's class, and a body that is not
+     * JSON as just that: never a message, which can hold a URL or quote the
+     * answer (F0).
+     */
+    private static String failureOf(RestClientException failed) {
+        Throwable cause = failed.getCause() == null ? failed : failed.getCause();
+        return failed instanceof ResourceAccessException || cause instanceof IOException
+                ? "inventory-service unreachable: " + cause.getClass().getName()
+                : "unreadable 200 from inventory-service";
     }
 
     private StockRowAnswer interpret(HttpStatusCode status, Map<String, Object> body) {
@@ -99,7 +112,8 @@ public class InventoryClient {
             return new StockRowAnswer(Kind.RETRY, "401 from inventory-service");
         }
         if (status.is4xxClientError()) {
-            return new StockRowAnswer(Kind.REJECTED, code + " from inventory-service: " + body.get("detail"));
+            // Not the detail: inventory-service's text, not ours to vouch for (F0).
+            return new StockRowAnswer(Kind.REJECTED, code + " from inventory-service");
         }
         return new StockRowAnswer(Kind.RETRY, code + " from inventory-service");
     }

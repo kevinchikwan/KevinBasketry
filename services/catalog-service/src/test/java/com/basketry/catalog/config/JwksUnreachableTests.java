@@ -1,5 +1,6 @@
 package com.basketry.catalog.config;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -11,8 +12,11 @@ import java.io.UncheckedIOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
@@ -28,6 +32,7 @@ import org.springframework.test.web.servlet.MockMvc;
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(TestCacheConfig.class)
+@ExtendWith(OutputCaptureExtension.class)
 @org.springframework.test.context.TestPropertySource(properties = "basketry.inventory.base-url=http://127.0.0.1:1")
 class JwksUnreachableTests {
 
@@ -45,11 +50,20 @@ class JwksUnreachableTests {
     @Autowired
     private MockMvc mvc;
 
+    /**
+     * The WARN names the failure's class, never its message (the JWKS URL, a
+     * library's text; F0). Mutation: TokenVerificationFailureHandler logs the
+     * exception's message.
+     */
     @Test
-    void aWellFormedTokenIs503WhenIdentityIsDown() throws Exception {
+    void aWellFormedTokenIs503WhenIdentityIsDown(CapturedOutput output) throws Exception {
         mvc.perform(get("/manage/products").header(HttpHeaders.AUTHORIZATION, "Bearer " + TestTokens.admin()))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.status").value(503));
+
+        assertThat(output.getAll().lines().filter(line -> line.contains("Cannot verify bearer token: ")))
+                .isNotEmpty()
+                .allSatisfy(line -> assertThat(line).matches(".*Cannot verify bearer token: [\\w.$]+Exception"));
     }
 
     @Test

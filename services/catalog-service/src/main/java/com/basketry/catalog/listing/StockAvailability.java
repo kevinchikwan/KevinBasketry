@@ -85,6 +85,7 @@ public class StockAvailability {
             skipUntil = clock.millis() + skipMillis;
             if (!down) {
                 down = true;
+                // The exception's message is always ours: a status or a class (F0).
                 log.warn("inventory-service did not answer a stock read ({}). Listings show availability UNKNOWN;"
                         + " tried again in {} ms", e.getMessage(), skipMillis);
             }

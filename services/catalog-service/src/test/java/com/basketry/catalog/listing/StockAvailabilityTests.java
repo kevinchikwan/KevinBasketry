@@ -10,6 +10,9 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.web.client.RestClient;
 
 /**
@@ -17,6 +20,7 @@ import org.springframework.web.client.RestClient;
  * fake inventory-service over real HTTP. Tests that make it fail use their own
  * StockAvailability, so the shared one never remembers a failure.
  */
+@ExtendWith(OutputCaptureExtension.class)
 class StockAvailabilityTests extends CatalogServiceTestBase {
 
     private final MutableClock time = new MutableClock();
@@ -64,6 +68,36 @@ class StockAvailabilityTests extends CatalogServiceTestBase {
 
         assertThat(own().of(List.of(product(1, false), product(2, true))))
                 .containsExactlyInAnyOrderEntriesOf(Map.of(1L, Availability.UNKNOWN, 2L, Availability.OUT_OF_STOCK));
+    }
+
+    /**
+     * What the WARN says of each failure (F0): a status that is not 200 as the
+     * status, never inventory-service's detail; a failed connection as the I/O
+     * failure's class, never its message (the URL); a body that is not JSON as
+     * just that, never Jackson's message (which quotes the body). Mutations:
+     * InventoryClient's stock read names inventory-service's message for the
+     * status; failureOf returns the exception's message.
+     */
+    @Test
+    void aFailedStockReadIsLoggedByStatusOrClassOnly(CapturedOutput output) {
+        String line = "inventory-service did not answer a stock read (";
+        inventory.answerReadsWith(503);
+        own().of(List.of(product(1, false)));
+        assertThat(output).contains(line + "503 from inventory-service).");
+
+        inventory.answerReadsWith(null);
+        inventory.answerReadsWithBody("bodysentinel7q");
+        own().of(List.of(product(1, false)));
+        assertThat(output).contains(line + "unreadable 200 from inventory-service).");
+
+        InventoryClient nowhere = new InventoryClient(RestClient.builder().baseUrl("http://127.0.0.1:1").build(),
+                new InternalApiKey(API_KEY));
+        new StockAvailability(nowhere, inventoryProperties, time).of(List.of(product(1, false)));
+        assertThat(output).contains(line + "inventory-service unreachable: java.net.ConnectException).");
+
+        assertThat(output.getAll().lines().filter(logged -> logged.contains(line))).hasSize(3)
+                .allSatisfy(logged -> assertThat(logged).doesNotContain("fixed answer")
+                        .doesNotContain("bodysentinel7q").doesNotContain("127.0.0.1").doesNotContain("productIds"));
     }
 
     /** The read timeout (1 s) bounds the extra latency of a listing. */

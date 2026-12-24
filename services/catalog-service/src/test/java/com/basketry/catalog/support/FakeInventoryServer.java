@@ -41,6 +41,7 @@ public final class FakeInventoryServer {
     private final List<Call> calls = new ArrayList<>();
     private volatile Integer createStatus;
     private volatile Integer readStatus;
+    private volatile String readBody;
     private volatile Duration delay = Duration.ZERO;
 
     private FakeInventoryServer(String apiKey) {
@@ -77,6 +78,7 @@ public final class FakeInventoryServer {
         calls.clear();
         createStatus = null;
         readStatus = null;
+        readBody = null;
         delay = Duration.ZERO;
     }
 
@@ -93,6 +95,11 @@ public final class FakeInventoryServer {
     /** Every GET answers {@code status}, or null for normal. */
     public void answerReadsWith(Integer status) {
         this.readStatus = status;
+    }
+
+    /** Every GET answers 200 with {@code body}, or null for normal. */
+    public void answerReadsWithBody(String body) {
+        this.readBody = body;
     }
 
     /** Every answer waits this long first. */
@@ -161,7 +168,12 @@ public final class FakeInventoryServer {
     private void read(HttpExchange exchange) throws IOException {
         Integer fixed = readStatus;
         if (fixed != null) {
-            respond(exchange, fixed, "{\"status\":" + fixed + "}");
+            respond(exchange, fixed, "{\"status\":" + fixed + ",\"detail\":\"fixed answer\"}");
+            return;
+        }
+        String fixedBody = readBody;
+        if (fixedBody != null) {
+            respond(exchange, 200, fixedBody);
             return;
         }
         String query = exchange.getRequestURI().getQuery();

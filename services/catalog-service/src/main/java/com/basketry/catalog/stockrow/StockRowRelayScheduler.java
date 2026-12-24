@@ -35,7 +35,8 @@ class StockRowRelayScheduler {
             done = relay.createPending();
         } catch (RuntimeException failed) {
             // For example the database. Nothing is lost: the requests are still PENDING.
-            log.warn("Stock-row relay pass failed: {}", failed.toString());
+            // By class only: the database's error text can quote a row (F0).
+            log.warn("Stock-row relay pass failed: {}", failed.getClass().getName());
             done = false;
         }
         if (done) {

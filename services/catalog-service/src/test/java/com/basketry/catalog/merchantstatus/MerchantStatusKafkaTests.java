@@ -295,12 +295,15 @@ class MerchantStatusKafkaTests extends CatalogServiceTestBase {
 
     /**
      * A bug is not a database failure: it must not block the partition, and
-     * its message is not ours to quote. Mutation: safeMessage returns the
-     * exception's own message.
+     * its message is not ours to quote, in the dead letter or in the log line,
+     * which names the class only (F0). Mutations: safeMessage returns the
+     * exception's own message; the line given the exception again (its message
+     * and stack trace).
      */
     @Test
-    void anUnexpectedFailureIsDeadLetteredWithoutItsMessage() throws Exception {
+    void anUnexpectedFailureIsDeadLetteredWithoutItsMessage(CapturedOutput output) throws Exception {
         long merchant = newMerchant();
+        int from = output.getAll().length();
         doThrow(new IllegalStateException("a bug that quotes the record"))
                 .when(spiedStatuses).apply(eq(merchant), anyBoolean(), eq(1L));
 
@@ -316,6 +319,9 @@ class MerchantStatusKafkaTests extends CatalogServiceTestBase {
         assertThat(TopicReader.header(deadLetter, KafkaHeaders.DLT_EXCEPTION_MESSAGE))
                 .isEqualTo(MerchantStatusConsumerConfig.UNEXPECTED);
         awaitVersion(merchant, 2);
+        assertThat(output.getAll().substring(from))
+                .contains(" to " + DLT + " after an unexpected error: java.lang.IllegalStateException")
+                .doesNotContain("a bug that quotes the record");
     }
 
     /**

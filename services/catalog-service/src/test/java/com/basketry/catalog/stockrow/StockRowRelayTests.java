@@ -2,6 +2,9 @@ package com.basketry.catalog.stockrow;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.basketry.catalog.cache.ListingInvalidator;
+import com.basketry.catalog.config.InternalApiKey;
+import com.basketry.catalog.inventory.InventoryClient;
 import com.basketry.catalog.listing.Availability;
 import com.basketry.catalog.support.CatalogServiceTestBase;
 import java.util.ArrayList;
@@ -12,6 +15,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.web.client.RestClient;
 
 /** Row 10 of the Day 12 review: the stock-row relay, against the fake inventory-service over real HTTP. */
 @ExtendWith(OutputCaptureExtension.class)
@@ -22,6 +26,9 @@ class StockRowRelayTests extends CatalogServiceTestBase {
 
     @Autowired
     private StockRowProperties properties;
+
+    @Autowired
+    private ListingInvalidator invalidator;
 
     /** Mutation: never mark CREATED (every pass would call again for every product, forever). */
     @Test
@@ -74,7 +81,11 @@ class StockRowRelayTests extends CatalogServiceTestBase {
         assertThat(output).contains("ERROR").contains("The stock row of product " + tea + " belongs to another merchant");
     }
 
-    /** Another 4xx: REJECTED, final, an ERROR, and the pass goes on. */
+    /**
+     * Another 4xx: REJECTED, final, an ERROR, and the pass goes on. The log and
+     * last_error hold the status, never inventory-service's detail (F0).
+     * Mutation: InventoryClient's REJECTED answer carries the detail again.
+     */
     @Test
     void aRejectedRequestIsFinal(CapturedOutput output) {
         long tea = givenProduct(MERCHANT, "Tea").id();
@@ -85,7 +96,10 @@ class StockRowRelayTests extends CatalogServiceTestBase {
 
         assertThat(stockRowRequestOf(tea).getStatus()).isEqualTo(StockRowStatus.REJECTED);
         assertThat(inventory.calls("POST")).hasSize(1);
-        assertThat(output).contains("ERROR").contains("inventory-service rejected the stock row of product " + tea);
+        assertThat(output).contains("ERROR")
+                .contains("inventory-service rejected the stock row of product " + tea + ": 400 from inventory-service")
+                .doesNotContain("fixed answer");
+        assertThat(stockRowRequestOf(tea).getLastError()).isEqualTo("400 from inventory-service");
     }
 
     /**
@@ -111,11 +125,12 @@ class StockRowRelayTests extends CatalogServiceTestBase {
     /**
      * 503: the request stays PENDING with the attempt recorded, the pass stops
      * (the next product is not called), and the next pass completes both.
-     * Mutation: mark a retryable failure final (the product would never get a
-     * stock row once inventory-service is back).
+     * Mutations: mark a retryable failure final (the product would never get a
+     * stock row once inventory-service is back); InventoryClient's 5xx answer
+     * carries inventory-service's detail.
      */
     @Test
-    void aRetryableFailureStaysPendingAndStopsThePass() {
+    void aRetryableFailureStaysPendingAndStopsThePass(CapturedOutput output) {
         long tea = givenProduct(MERCHANT, "Tea").id();
         long coffee = givenProduct(MERCHANT, "Coffee").id();
         inventory.answerCreatesWith(503);
@@ -127,11 +142,35 @@ class StockRowRelayTests extends CatalogServiceTestBase {
         assertThat(request.getStatus()).isEqualTo(StockRowStatus.PENDING);
         assertThat(request.getAttempts()).isEqualTo(1);
         assertThat(request.getLastError()).isEqualTo("503 from inventory-service");
+        assertThat(output)
+                .contains("Could not create the stock row of product " + tea + ": 503 from inventory-service")
+                .doesNotContain("fixed answer");
 
         inventory.answerCreatesWith(null);
         assertThat(relay.createPending()).isTrue();
         assertThat(inventory.ownerOfRows()).containsOnlyKeys(tea, coffee);
         assertThat(stockRowRequestOf(tea).getStatus()).isEqualTo(StockRowStatus.CREATED);
+    }
+
+    /**
+     * No connection: the log and last_error name the I/O failure's class, never
+     * its message (the URL; F0). Mutation: InventoryClient.failureOf returns
+     * the exception's message.
+     */
+    @Test
+    void aFailedConnectionIsLoggedAndStoredByClassOnly(CapturedOutput output) {
+        long tea = givenProduct(MERCHANT, "Tea").id();
+        InventoryClient nowhere = new InventoryClient(RestClient.builder().baseUrl("http://127.0.0.1:1").build(),
+                new InternalApiKey(API_KEY));
+
+        assertThat(new StockRowRelay(stockRowRequests, nowhere, invalidator, clock, properties).createPending())
+                .isFalse();
+
+        String failure = "inventory-service unreachable: java.net.ConnectException";
+        assertThat(stockRowRequestOf(tea).getLastError()).isEqualTo(failure);
+        assertThat(output.getAll().lines()
+                .filter(line -> line.contains("Could not create the stock row of product " + tea + ": ")))
+                .singleElement().satisfies(line -> assertThat(line).endsWith(failure));
     }
 
     /** A pass handles at most batch-size requests, in product order. */

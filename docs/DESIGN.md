@@ -239,7 +239,7 @@ StockRowRequest                 -- table stock_row_request; the outbox of the st
   productId (PK, FK product)
   merchantId                    -- the owner sent to inventory-service
   status: PENDING | CREATED | CONFLICT | REJECTED
-  attempts, lastError           -- failed calls so far, and the latest reason
+  attempts, lastError           -- failed calls so far, and the latest failure's status or class (F0)
   createdAt, completedAt        -- completedAt set exactly when the status is not PENDING
 ```
 - **Field rules** (a violation is a 400 once the REST API exists; every broken
@@ -386,6 +386,13 @@ transaction:
   two instances that both handle a request (a rolling update) both get 201/200
   and mark once. Requests need no order between them; stopping the pass on a
   retryable failure only saves calls that would fail the same way.
+- **What a failed call logs, and stores in `lastError`** (F0): its status
+  (`503 from inventory-service`), or, for a failed connection, the I/O
+  failure's class (`inventory-service unreachable: java.net.ConnectException`),
+  as a stock read's failure is (a 200 that is not JSON is `unreadable 200 from
+  inventory-service`); never inventory-service's `detail` or an exception's message. **The cost:**
+  a `REJECTED` row no longer says which rule inventory-service named; the
+  status and inventory-service's own log are what is left.
 - Without `BASKETRY_INTERNAL_API_KEY`, every call gets 401: the relay keeps
   retrying with an ERROR in the log, and listings show `UNKNOWN`.
 - Rejected alternatives: a synchronous call after the commit with a retry job
@@ -1727,6 +1734,38 @@ POST and PATCH, no credentials). Product fields and their rules: Section 2.
   commission rate: order-service reads the rate from merchant-service's
   `GET /internal/merchants` (Section 3, merchant-service).
 
+**Unexpected errors and held loggers** (F0), as merchant-service's: anything
+no handler maps is a bare 500 problem detail, logged by class only
+(`CatalogExceptionHandler`), and application.yml holds the standard block and
+Spring Messaging's `HandlerMethod` (`ApplicationFileTests`; the listener's
+records are merchant-status events, ids, a flag and a version, so no ROOT
+TRACE test runs the listener). On PostgreSQL a refused product's error text
+quotes the whole row. Every mapped answer is unchanged, the two 503s
+(`PRODUCT_BUSY`, a failed JWKS fetch) included. The unmapped answer itself
+changed with F0, on every endpoint, status still 500. Measured over a real
+port, with a request to `/products`:
+
+| Request | Before | Now |
+|---|---|---|
+| a normal client | `application/json`: `{"timestamp":"...","status":500,"error":"Internal Server Error","path":"/products"}` | `application/problem+json`: `{"title":"Internal Server Error","status":500,"instance":"/products"}` |
+| `Accept: text/html` | `text/html`: Spring Boot's "Whitelabel Error Page" | the same problem detail |
+| `Accept: image/png` | no body, no content type | the same problem detail |
+| `HEAD` | no body, `application/json` | no body, `application/problem+json` |
+
+`UnexpectedErrorOverHttpTests` pins the four. `RefusedRowAtDefaultLevelsTests`
+and `RefusedRowAtRootTraceTests` (PostgreSQL only) refuse a product row three
+ways (a create at its flush and an update at the commit's flush, by a CHECK
+the test adds; a create only at the commit, by a deferred exclusion
+constraint): nothing of the row and none of the database's text is in any log
+line or answer, at the service's levels and with the ROOT logger at TRACE.
+What else a failure logs is its class or status only: the status consumer's
+dead-letter line, a relay pass, a stock call (Section 2), an unreadable cached
+page, a Redis outage and a failed JWKS fetch. **The cost:** Hibernate's, the
+driver's, Spring's transaction and JPA debugging, Spring MVC's lines of a
+handler's arguments and a handled exception, and Spring Messaging's TRACE line
+of a listener call's arguments are not available in this service unless those
+lines are removed from application.yml.
+
 **inventory-service**
 
 Reservations and releases arrive over Kafka (Section 5). The REST API serves
@@ -2718,7 +2757,8 @@ differences:
   producer picks the partition by key), created before its first publish, not
   at startup. **Exception headers follow inventory-service's rule**: only our
   two, the exception class and a message that never quotes a value (for an
-  unexpected exception, a fixed text pointing to the log). Nothing in the
+  unexpected exception, a fixed text pointing to the log, whose line names the
+  class only, F0). Nothing in the
   record is secret, but a dead letter then never carries text from the record
   into a header or a log line. Replaying a dead letter by hand to the original
   topic is safe (the version check), and also reaches identity-service, which

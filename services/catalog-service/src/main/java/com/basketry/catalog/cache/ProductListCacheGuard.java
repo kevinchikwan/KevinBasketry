@@ -89,10 +89,11 @@ public class ProductListCacheGuard {
             skipUntil = clock.millis() + skipMillis;
             if (!down) {
                 down = true;
-                log.warn("The listing cache (Redis) is unavailable ({}: {}). Listings are read from the database;"
-                        + " Redis is tried again in {} ms", e.getClass().getSimpleName(), e.getMessage(), skipMillis);
+                // By class only, here and below: a message can hold a host or a library's text (F0).
+                log.warn("The listing cache (Redis) is unavailable ({}). Listings are read from the database;"
+                        + " Redis is tried again in {} ms", e.getClass().getName(), skipMillis);
             } else {
-                log.debug("The listing cache (Redis) is still unavailable", e);
+                log.debug("The listing cache (Redis) is still unavailable: {}", e.getClass().getName());
             }
             return null;
         }

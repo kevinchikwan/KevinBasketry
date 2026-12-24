@@ -35,12 +35,15 @@ import org.springframework.stereotype.Service;
  * must wait for an earlier one; stopping on RETRY only saves calls. With two
  * instances a request may be sent twice, which the endpoint answers 200
  * ALREADY_EXISTS, and only the first mark changes the row.
+ *
+ * <p>What the log and {@code last_error} say of a failure is the answer's
+ * {@code detail}: a status or a class, never inventory-service's text
+ * ({@link StockRowAnswer}, F0).
  */
 @Service
 public class StockRowRelay {
 
     private static final Logger log = LoggerFactory.getLogger(StockRowRelay.class);
-    private static final int MAX_ERROR_LENGTH = 500;
 
     private final StockRowRequestRepository requests;
     private final InventoryClient inventory;
@@ -78,22 +81,18 @@ public class StockRowRelay {
                     log.error("inventory-service rejected the stock row of product {}: {}",
                             request.getProductId(), answer.detail());
                     if (requests.complete(request.getProductId(), StockRowStatus.REJECTED,
-                            truncated(answer.detail()), clock.instant()) == 1) {
+                            answer.detail(), clock.instant()) == 1) {
                         invalidator.merchantChanged(request.getMerchantId());
                     }
                 }
                 case RETRY -> {
                     log.warn("Could not create the stock row of product {}: {}", request.getProductId(),
                             answer.detail());
-                    requests.recordFailure(request.getProductId(), truncated(answer.detail()));
+                    requests.recordFailure(request.getProductId(), answer.detail());
                     return false;
                 }
             }
         }
         return true;
-    }
-
-    private static String truncated(String message) {
-        return message.length() <= MAX_ERROR_LENGTH ? message : message.substring(0, MAX_ERROR_LENGTH);
     }
 }

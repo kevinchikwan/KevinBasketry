@@ -40,7 +40,9 @@ class TokenVerificationFailureHandler implements AuthenticationFailureHandler {
         // JwtAuthenticationProvider wraps every decoder failure that is not a BadJwtException (such as
         // the JWKS fetch failing) in AuthenticationServiceException; invalid tokens never get here.
         if (exception instanceof AuthenticationServiceException) {
-            log.warn("Cannot verify bearer token: {}", exception.getMessage());
+            // The class of what failed (the JWKS fetch's), never a message: not ours to vouch for.
+            Throwable cause = exception.getCause() == null ? exception : exception.getCause();
+            log.warn("Cannot verify bearer token: {}", cause.getClass().getName());
             response.setStatus(HttpStatus.SERVICE_UNAVAILABLE.value());
             response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
             response.getOutputStream().write(UNAVAILABLE_BODY.getBytes(StandardCharsets.UTF_8));

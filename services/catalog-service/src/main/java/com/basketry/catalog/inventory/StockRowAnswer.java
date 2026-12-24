@@ -3,7 +3,9 @@ package com.basketry.catalog.inventory;
 /**
  * What inventory-service answered to POST /internal/stock, as the relay needs it.
  *
- * @param detail for the log and the request's {@code last_error}; never the API key
+ * @param detail for the log and the request's {@code last_error}: the status, or a failed connection's class; never
+ *               inventory-service's own text, an exception's message or the API key (F0). A DONE's is its outcome,
+ *               which is neither logged nor stored
  */
 public record StockRowAnswer(Kind kind, String detail) {
 
