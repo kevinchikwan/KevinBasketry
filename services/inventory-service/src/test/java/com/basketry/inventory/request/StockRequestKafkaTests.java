@@ -34,8 +34,11 @@ import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.common.header.Header;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.stubbing.Stubber;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.ApplicationContext;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.data.redis.RedisConnectionFailureException;
@@ -58,6 +61,7 @@ import org.springframework.transaction.CannotCreateTransactionException;
  * shared. Redis failures are made short-lived here, so one test's outage
  * never makes another skip the counter.
  */
+@ExtendWith(OutputCaptureExtension.class)
 @EmbeddedKafka(
         topics = {StockRequestKafkaTests.RESERVE_TOPIC, StockRequestKafkaTests.RELEASE_TOPIC},
         partitions = 3,
@@ -353,9 +357,15 @@ class StockRequestKafkaTests extends InventoryServiceTestBase {
         assertThat(quantityOf(product)).isEqualTo(7);
     }
 
-    /** A bug is not a database failure: it must not block the partition, and its message is not ours to quote. */
+    /**
+     * A bug is not a database failure: it must not block the partition, and its
+     * message is not ours to quote, in the dead letter or in the log line,
+     * which names the class only (F0). Mutation: the line given the exception
+     * again (its message and stack trace).
+     */
     @Test
-    void anUnexpectedFailureIsDeadLetteredWithoutItsMessage() throws Exception {
+    void anUnexpectedFailureIsDeadLetteredWithoutItsMessage(CapturedOutput output) throws Exception {
+        int from = output.getAll().length();
         long order = newOrder();
         long next = order + 1_000_000;
         long product = newProduct();
@@ -375,6 +385,9 @@ class StockRequestKafkaTests extends InventoryServiceTestBase {
         assertThat(TopicReader.header(deadLetter, KafkaHeaders.DLT_EXCEPTION_MESSAGE))
                 .isEqualTo(StockRequestConsumerConfig.UNEXPECTED);
         awaitRows(next, 1);
+        assertThat(output.getAll().substring(from))
+                .contains(" to " + RELEASE_DLT + " after an unexpected error: java.lang.IllegalStateException")
+                .doesNotContain("a bug that quotes the request");
     }
 
     /** The dead-letter publish failing (here: the topics cannot be checked) keeps the record. */

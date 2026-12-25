@@ -92,11 +92,11 @@ public class StockCounterGuard {
             skipUntil = clock.millis() + skipMillis;
             if (!down) {
                 down = true;
-                log.warn("The stock counters (Redis) are unavailable ({}: {}). Reservations use the PostgreSQL"
-                        + " gate alone; Redis is tried again in {} ms", e.getClass().getSimpleName(),
-                        e.getMessage(), skipMillis);
+                // By class only, here and below: a message can hold a host or a library's text (F0).
+                log.warn("The stock counters (Redis) are unavailable ({}). Reservations use the PostgreSQL"
+                        + " gate alone; Redis is tried again in {} ms", e.getClass().getName(), skipMillis);
             } else {
-                log.debug("The stock counters (Redis) are still unavailable", e);
+                log.debug("The stock counters (Redis) are still unavailable: {}", e.getClass().getName());
             }
             return null;
         }

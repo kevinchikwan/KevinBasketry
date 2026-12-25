@@ -421,7 +421,9 @@ StockReservation                -- table stock_reservation; one row per (order, 
 OutboxEvent                     -- one row per result to publish; the same table as payment-service's
   id (PK), eventId (unique), topic
   messageKey                    -- the orderId
-  payload, status: PENDING | SENT, attempts, lastError, createdAt, sentAt
+  payload, status: PENDING | SENT
+  attempts, lastError           -- failed publish attempts so far, and the latest failure's class (F0)
+  createdAt, sentAt
 ```
 Postgres is the source of truth for `quantity` and **the only thing that
 decides a success**. Redis holds a mirrored counter per product
@@ -1828,6 +1830,54 @@ one global Jackson setting, as in identity-service. CORS allows
   token, shows no details and does not include Redis (Section 2). No other
   actuator endpoint is exposed.
 
+**Unexpected errors and held loggers** (F0), as catalog-service's: anything
+no handler maps is a bare 500 problem detail, logged by class only
+(`StockExceptionHandler`), and application.yml holds the standard block and
+Spring Messaging's `HandlerMethod` (`ApplicationFileTests`; the listener's
+records are reserve and release requests, ids and a quantity, so no ROOT TRACE
+test runs the listener). On PostgreSQL a refused row's error text quotes the
+whole row. Every mapped answer is unchanged, the 503 of a failed JWKS fetch
+included. The unmapped answer itself changed with F0, on every endpoint,
+status still 500. Measured over a real port, with a request to `/stock`:
+
+| Request | Before | Now |
+|---|---|---|
+| a normal client | `application/json`: `{"timestamp":"...","status":500,"error":"Internal Server Error","path":"/stock"}` | `application/problem+json`: `{"title":"Internal Server Error","status":500,"instance":"/stock"}` |
+| `Accept: text/html` | `text/html`: Spring Boot's "Whitelabel Error Page" | the same problem detail |
+| `Accept: image/png` | no body, no content type | the same problem detail |
+| `HEAD` | no body, `application/json` | no body, `application/problem+json` |
+
+`UnexpectedErrorOverHttpTests` pins the four. `RefusedRowAtDefaultLevelsTests`
+and `RefusedRowAtRootTraceTests` (PostgreSQL only) refuse a row three ways (an
+adjustment by a CHECK the test adds; an adjustment only at the commit, by a
+deferred exclusion constraint; a reserve by a CHECK, at the service's levels
+also through the listener and its retries): nothing of the row but its key
+(below) and none of the database's text is in any log line or answer, at the
+service's levels and with the ROOT logger at TRACE. What else a failure logs
+is its class only: the listener's dead-letter line for an unexpected error, a
+relay pass and a send (Section 5), a reconciliation, a Redis outage and a
+failed JWKS fetch. **The cost:** Hibernate's, the driver's, Spring's
+transaction and JPA debugging, Spring MVC's lines of a handler's arguments and
+a handled exception, and Spring Messaging's TRACE line of a listener call's
+arguments are not available in this service unless those lines are removed from
+application.yml.
+
+**A key set by our code is printed at TRACE, and is not held.** When our code
+sets a new entity's key (no `@GeneratedValue`), Hibernate prints it before the
+insert, refused or not: `org.hibernate.orm.event`, "Persisting [...] with id".
+Seen here with a reservation's `(orderId, productId)`, which the service itself
+logs at INFO for a reserve that succeeds. The standard block leaves that logger
+alone, because every such key holds ids only. Checked in the code of every
+service on 2026-12-25: this service's `StockLevel` (product id) and
+`StockReservation` (order and product id), catalog-service's `MerchantStatus`
+(merchant id) and `StockRowRequest` (product id), identity-service's
+`AdminAccount` (a generated number; only the migration inserts it),
+merchant-service's `Merchant` (its sequence's number), order-service's
+`MerchantCharge` (order and merchant id) and `OrderLine` (order and product
+id), and promotion-service's `CouponUsage` (the event's random UUID, never the
+coupon code). **So an entity whose key is set by our code must not use a secret
+or personal value as its key.**
+
 **order-service**
 
 Bearer tokens are verified exactly as in merchant-service (identity-service's
@@ -2935,7 +2985,9 @@ are in Section 2, inventory-service). The same as payment-service's results:
 transactional outbox in inventory-service's own `outbox_event` table, key
 `orderId`, the same relay and producer settings, topics of 3 partitions created
 by the service on its first publish together with its two dead-letter topics,
-no transaction open during a send. Only the differences:
+no transaction open during a send. The relay and its scheduler log a failure by
+class only, and `lastError` holds the class only (F0); **the cost:** `lastError`
+no longer says why a send failed. Only the differences:
 - **Value:**
   ```json
   {"schemaVersion":1, "eventId":"<uuid>", "orderId":7, "productId":42,
@@ -3020,7 +3072,8 @@ differences:
   after a fix is safe, because requests are idempotent (Section 2). Nothing in
   these records is secret, but the exception headers follow payment-service's
   rule anyway (our two only, never quoting a value), so a dead letter never
-  carries text from the request into a header or a log line.
+  carries text from the request into a header or a log line. The log line of an
+  unexpected exception names its class only (F0).
 - **Switches:** `basketry.stock-requests.consumer.enabled` and
   `basketry.outbox.relay.enabled`, both off in tests, which call `StockService`
   and the relay directly unless a test class turns them on.

@@ -117,6 +117,60 @@ management:
     redis:
       enabled: false
 
+# Loggers that print the database's error text, and so a refused or bound row
+# (an order, a product, a merchant, a quantity), held whatever level a debugging
+# session gives their packages (F0, DESIGN.md Section 3, inventory-service).
+# A setting for the exact name below still overrides it:
+# - the error text itself, at WARN (Hibernate 7's org.hibernate.orm.jdbc.error),
+#   off. The cost: a refused statement is not logged by Hibernate at all; the
+#   exception's class is what is left;
+# - bound and read values at TRACE, and the SQL error at DEBUG (the rest of
+#   org.hibernate.orm.jdbc; no line here names bind or extract, because one would
+#   override the package), and whole entities at DEBUG (org.hibernate.orm.core).
+#   The cost: Hibernate's parameter and entity debugging is not available in
+#   this service unless these lines are removed;
+# - a rolled-back exception with its message, the same database text, at DEBUG
+#   or TRACE (Spring's TransactionInterceptor, TransactionTemplate and
+#   DataSourceUtils). The cost: Spring's transaction debugging is not available
+#   in this service unless these lines are removed;
+# - an exception the commit itself raised, the same database text, at DEBUG
+#   (Spring's JpaTransactionManager; the whole org.springframework.orm.jpa
+#   package is held). The cost: Spring's JPA debugging is not available in this
+#   service unless this line is removed;
+# - every bound value and the failing row at TRACE (the PostgreSQL driver,
+#   org.postgresql; its TRACE also holds the SCRAM login exchange), and a
+#   statement's toString, which the driver fills with its bound values, at
+#   TRACE (org.hibernate.orm.resource). The cost: driver and statement tracing
+#   is not available in this service unless these lines are removed;
+# - the unexpected exception itself, with its message, the same database text,
+#   when Spring MVC hands it to the catch-all handler: as the handler's
+#   argument at TRACE (org.springframework.web.method.HandlerMethod) and as
+#   "Resolved [...]" at DEBUG (ExceptionHandlerExceptionResolver). The cost:
+#   Spring MVC's TRACE line of every handler call's arguments and its DEBUG
+#   line of every handled exception are not available in this service unless
+#   these lines are removed;
+# - every listener call's arguments at TRACE, the whole ConsumerRecord with its
+#   value (Spring Messaging's org.springframework.messaging.handler.HandlerMethod),
+#   as in every service with a Kafka listener. Here the record is a reserve or
+#   release request (ids and a quantity), no secret, so only ApplicationFileTests
+#   pins this line and no ROOT TRACE test runs the listener. The cost: that
+#   TRACE line is not available in this service unless this line is removed.
+# The service itself logs only an unexpected exception's class
+# (StockExceptionHandler).
+logging:
+  level:
+    org.hibernate.orm.jdbc.error: "OFF"
+    org.hibernate.orm.jdbc: INFO
+    org.hibernate.orm.core: INFO
+    org.hibernate.orm.resource: INFO
+    org.postgresql: INFO
+    org.springframework.transaction: INFO
+    org.springframework.orm.jpa: INFO
+    org.springframework.jdbc.datasource.DataSourceUtils: INFO
+    org.springframework.web.method.HandlerMethod: INFO
+    org.springframework.web.servlet.mvc.method.annotation.ExceptionHandlerExceptionResolver: INFO
+    org.springframework.messaging.handler.HandlerMethod: INFO
+
 basketry:
   identity:
     # identity-service's JWKS, for verifying bearer tokens (DESIGN.md Section 2, Tokens).

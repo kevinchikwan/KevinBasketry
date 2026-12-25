@@ -43,7 +43,8 @@ public class ReconciliationScheduler {
             reconciler.reconcileAll();
         } catch (RuntimeException e) {
             // PostgreSQL unavailable, most likely. The next run tries again.
-            log.warn("Stock counter reconciliation failed: {}", e.toString());
+            // By class only: the database's error text can quote a row (F0).
+            log.warn("Stock counter reconciliation failed: {}", e.getClass().getName());
         }
     }
 }
