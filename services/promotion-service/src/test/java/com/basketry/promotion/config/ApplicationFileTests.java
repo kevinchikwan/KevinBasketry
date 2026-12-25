@@ -89,9 +89,12 @@ class ApplicationFileTests {
      * (the whole of org.springframework.orm.jpa), and Spring MVC's two lines
      * that print the exception handed to the catch-all handler (HandlerMethod's
      * arguments at TRACE, ExceptionHandlerExceptionResolver's "Resolved" at
-     * DEBUG) at INFO. No line names bind or extract: one would override the
-     * package. RefusedRowAtDefaultLevelsTests and RefusedRowAtRootTraceTests
-     * show they hold. Mutations: org.hibernate.orm.jdbc.error at WARN; the
+     * DEBUG) at INFO, as is Spring Messaging's HandlerMethod (a listener call's
+     * arguments, the whole record, at TRACE). No line names bind or extract: one
+     * would override the package. RefusedRowAtDefaultLevelsTests,
+     * RefusedRowAtRootTraceTests and OrderSucceededAtRootTraceTests show they
+     * hold. Mutations: the org.springframework.messaging.handler.HandlerMethod
+     * line removed; org.hibernate.orm.jdbc.error at WARN; the
      * org.hibernate.orm.jdbc line removed; a bind line at TRACE; the
      * org.hibernate.orm.core line removed; the org.hibernate.orm.resource line
      * removed; the org.postgresql line removed; the
@@ -120,6 +123,8 @@ class ApplicationFileTests {
                 .isEqualTo("INFO");
         assertThat(application.getProperty(
                 "logging.level.org.springframework.web.servlet.mvc.method.annotation.ExceptionHandlerExceptionResolver"))
+                .isEqualTo("INFO");
+        assertThat(application.getProperty("logging.level.org.springframework.messaging.handler.HandlerMethod"))
                 .isEqualTo("INFO");
         // Names that Hibernate 7 no longer logs under: a pin on them would hold nothing.
         assertThat(application.getProperty("logging.level.org.hibernate.engine.jdbc.spi.SqlExceptionHelper")).isNull();

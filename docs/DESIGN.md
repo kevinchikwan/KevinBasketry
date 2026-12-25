@@ -2306,7 +2306,10 @@ account); identity-service never issues another, so any other is a 401.
   a coupon row whose code is a sentinel, once at the explicit flush (a CHECK
   added by the test) and once only at the commit (a deferred exclusion
   constraint): the sentinel is in no log line and no answer, at the service's
-  levels and with the ROOT logger at TRACE.
+  levels and with the ROOT logger at TRACE. Spring Messaging's
+  `org.springframework.messaging.handler.HandlerMethod` is held at INFO too
+  (Section 5, promotion-service's `order.succeeded` listener), and a failed
+  JWKS fetch is logged by class only (`JwksUnreachableTests`).
 
 **conversation-service**
 FR-B14, FR-M13 to FR-M15 (ROADMAP B). Bearer tokens are verified as in
@@ -3236,7 +3239,16 @@ promotion-service):
   in a record key and as a code no coupon has, with Spring Kafka at DEBUG, and
   finds it in no log line and no dead-letter header. Never run
   `org.springframework.kafka` or `org.apache.kafka.clients` at TRACE: they
-  print whole records.
+  print whole records. The dead-letter line of an unexpected exception names
+  its class only (F0).
+- **Held logger** (F0): `org.springframework.messaging.handler.HandlerMethod` at
+  INFO, because at TRACE it prints every listener call's arguments, the whole
+  `ConsumerRecord`. Today its key and value are byte arrays, printed as `[B@`
+  and a hash, so no coupon code shows; the hold keeps it so if a deserializer
+  changes. **The cost:** that TRACE line is not available in this service unless
+  the line is removed. `OrderSucceededAtRootTraceTests` runs the listener with
+  the ROOT logger at TRACE (the Kafka client and `DefaultKafkaProducerFactory`
+  kept lower): neither the code nor the record itself is in any line.
 - **Switch:** `basketry.coupon-usage.consumer.enabled`, on by default and off in
   tests, which call the service directly unless a test class turns it on. The
   retry waits are `basketry.coupon-usage.retry-initial` (1 s) and `retry-max`

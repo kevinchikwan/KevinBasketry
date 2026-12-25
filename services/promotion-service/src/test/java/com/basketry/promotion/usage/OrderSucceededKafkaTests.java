@@ -33,8 +33,11 @@ import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.header.Header;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.stubbing.Stubber;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.test.EmbeddedKafkaBroker;
@@ -50,6 +53,7 @@ import tools.jackson.databind.node.ObjectNode;
  * is created here as order-service would, the dead-letter topic by
  * promotion-service (DESIGN.md Section 5, promotion-service).
  */
+@ExtendWith(OutputCaptureExtension.class)
 @EmbeddedKafka(
         topics = OrderSucceededTopic.NAME,
         partitions = 3,
@@ -231,11 +235,14 @@ class OrderSucceededKafkaTests extends PromotionServiceTestBase {
 
     /**
      * An unexpected error goes to the dead-letter topic with our own message,
-     * never the exception's (it could quote a value). Mutation: the exception's
-     * own message in the header.
+     * never the exception's (it could quote a value), and the log line names
+     * its class only (F0). Mutations: the exception's own message in the
+     * header; the log line given the exception again (its message and stack
+     * trace).
      */
     @Test
-    void anUnexpectedErrorIsDeadLetteredWithOurMessage() throws Exception {
+    void anUnexpectedErrorIsDeadLetteredWithOurMessage(CapturedOutput output) throws Exception {
+        int from = output.getAll().length();
         doThrow(new IllegalStateException(OrderSucceededParserTests.SENTINEL))
                 .when(spiedUsages).record(argThat(event -> event.orderId() == 107));
         String value = event(107, "SPRING10");
@@ -244,6 +251,9 @@ class OrderSucceededKafkaTests extends PromotionServiceTestBase {
 
         assertDeadLettered(107, value.getBytes(StandardCharsets.UTF_8), IllegalStateException.class.getName(),
                 "Unexpected error; see the promotion-service log for this record");
+        assertThat(output.getAll().substring(from))
+                .contains(" to " + DLT + " after an unexpected error: java.lang.IllegalStateException")
+                .doesNotContain(OrderSucceededParserTests.SENTINEL);
     }
 
     /**

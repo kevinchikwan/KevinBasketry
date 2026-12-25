@@ -76,8 +76,10 @@ class CouponUsageConsumerConfig {
                 log.error("Sending record {}-{}@{} to {}: {}", record.topic(), record.partition(), record.offset(),
                         OrderSucceededTopic.DEAD_LETTER, reported.getMessage());
             } else {
-                log.error("Sending record {}-{}@{} to {} after an unexpected error", record.topic(),
-                        record.partition(), record.offset(), OrderSucceededTopic.DEAD_LETTER, reported);
+                // By class only: a message or a cause is not ours to vouch for (F0).
+                log.error("Sending record {}-{}@{} to {} after an unexpected error: {}", record.topic(),
+                        record.partition(), record.offset(), OrderSucceededTopic.DEAD_LETTER,
+                        reported.getClass().getName());
             }
             if (!admin.initialize()) {
                 throw new IllegalStateException("Kafka is not reachable: could not check the dead-letter topic");

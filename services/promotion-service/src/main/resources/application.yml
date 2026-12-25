@@ -127,7 +127,14 @@ spring:
 #   "Resolved [...]" at DEBUG (ExceptionHandlerExceptionResolver). The cost:
 #   Spring MVC's TRACE line of every handler call's arguments and its DEBUG
 #   line of every handled exception are not available in this service unless
-#   these lines are removed.
+#   these lines are removed;
+# - every listener call's arguments at TRACE, the whole ConsumerRecord (Spring
+#   Messaging's org.springframework.messaging.handler.HandlerMethod), as in
+#   every service with a Kafka listener. Here its key and value are byte arrays,
+#   printed as [B@ and a hash, so no coupon code is shown today; held so that a
+#   String deserializer could not start showing it (OrderSucceededAtRootTraceTests).
+#   The cost: that TRACE line is not available in this service unless this line
+#   is removed.
 # The service itself logs only an unexpected exception's class
 # (PromotionExceptionHandler).
 logging:
@@ -142,6 +149,7 @@ logging:
     org.springframework.jdbc.datasource.DataSourceUtils: INFO
     org.springframework.web.method.HandlerMethod: INFO
     org.springframework.web.servlet.mvc.method.annotation.ExceptionHandlerExceptionResolver: INFO
+    org.springframework.messaging.handler.HandlerMethod: INFO
 
 # The health endpoint only, with no details (no database or disk information).
 management:
