@@ -3,6 +3,7 @@ package com.basketry.order.web;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.basketry.order.support.FakeServices;
+import com.basketry.order.support.LogLevelsRestored;
 import com.basketry.order.support.TestTokens;
 import com.basketry.order.support.WebTestBase;
 import java.net.URI;
@@ -16,6 +17,7 @@ import java.util.Locale;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -46,6 +48,12 @@ import org.springframework.test.context.TestPropertySource;
         "logging.level.com.basketry=TRACE",
         "basketry.promotion.read-timeout=300ms"})
 class HttpCouponCodeLeakTests extends WebTestBase {
+
+    /** Every logger the properties above set: put back for the classes after this one. */
+    @RegisterExtension
+    static final LogLevelsRestored LEVELS = new LogLevelsRestored("org.springframework.web",
+            "org.springframework.http", "org.springframework.web.client", "org.apache.tomcat", "org.apache.coyote",
+            "org.apache.catalina", "com.basketry");
 
     /** Typed in lower case with spaces; normalised to LEAKCHECK-7Q2Z. Either form must never be logged. */
     private static final String TYPED = " leakcheck-7q2z ";

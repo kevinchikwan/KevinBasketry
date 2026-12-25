@@ -17,9 +17,12 @@ import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -32,6 +35,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * KafkaRelayTests covers a real broker. The rows come from real checkouts: one
  * order of one merchant and one line has a charge and a reserve.
  */
+@ExtendWith(OutputCaptureExtension.class)
 @TestPropertySource(properties = "basketry.outbox.relay.batch-size=3")
 class OutboxRelayTests extends OrderServiceTestBase {
 
@@ -133,7 +137,7 @@ class OutboxRelayTests extends OrderServiceTestBase {
         OutboxEvent failed = outboxRows().getFirst();
         assertThat(failed.getStatus()).isEqualTo(OutboxStatus.PENDING);
         assertThat(failed.getAttempts()).isEqualTo(1);
-        assertThat(failed.getLastError()).contains("broker unreachable");
+        assertThat(failed.getLastError()).isEqualTo("java.lang.IllegalStateException");
         assertThat(failed.getPayload()).isEqualTo(rows.get(0).getPayload());
         assertThat(outboxRows().get(1).getStatus()).isEqualTo(OutboxStatus.PENDING);
 
@@ -142,6 +146,28 @@ class OutboxRelayTests extends OrderServiceTestBase {
         InOrder order = inOrder(publisher);
         order.verify(publisher, times(2)).publish(CHARGE, rows.get(0).getMessageKey(), rows.get(0).getPayload());
         order.verify(publisher).publish(RESERVE, rows.get(1).getMessageKey(), rows.get(1).getPayload());
+    }
+
+    /**
+     * A failed send is logged and stored by its exception's class only: a
+     * message can quote a row or a URL (F0). Mutations: the log line given the
+     * exception's text again; lastError given it again.
+     */
+    @Test
+    void aSendFailureIsLoggedAndStoredByClassOnly(CapturedOutput output) {
+        long orderId = order("key-0001");
+        long id = outboxRows().getFirst().getId();
+        doThrow(new IllegalStateException("sendsentinel7q at http://127.0.0.1:1"))
+                .when(publisher).publish(anyString(), anyString(), anyString());
+        int from = output.getAll().length();
+
+        assertThat(relay.publishPending()).isFalse();
+
+        assertThat(output.getAll().substring(from))
+                .contains("Could not publish outbox row " + id + " (" + CHARGE + ", order " + orderId
+                        + "): java.lang.IllegalStateException")
+                .doesNotContain("sendsentinel7q").doesNotContain("127.0.0.1");
+        assertThat(outboxRows().getFirst().getLastError()).isEqualTo("java.lang.IllegalStateException");
     }
 
     /** Oldest first across passes: a batch of 3 leaves the 4th for the next pass. Mutation: no Limit. */

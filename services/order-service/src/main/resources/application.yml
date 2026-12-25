@@ -127,6 +127,12 @@ spring:
 # call's arguments and its DEBUG line of every handled exception are not
 # available in this service unless these lines are removed. The web layer itself
 # logs only an unexpected exception's class (OrderExceptionHandler).
+#
+# Every listener call's arguments at TRACE, the whole ConsumerRecord with a
+# result's transactionRef (Spring Messaging's
+# org.springframework.messaging.handler.HandlerMethod; ResultAtRootTraceTests),
+# held as in every service with a Kafka listener. The cost: that TRACE line is
+# not available in this service unless this line is removed.
 logging:
   level:
     org.hibernate.orm.jdbc.error: "OFF"
@@ -139,6 +145,7 @@ logging:
     org.springframework.jdbc.datasource.DataSourceUtils: INFO
     org.springframework.web.method.HandlerMethod: INFO
     org.springframework.web.servlet.mvc.method.annotation.ExceptionHandlerExceptionResolver: INFO
+    org.springframework.messaging.handler.HandlerMethod: INFO
 
 # The health endpoint only, with no details.
 management:

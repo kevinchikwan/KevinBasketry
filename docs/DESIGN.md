@@ -736,7 +736,9 @@ OutboxEvent                     -- as payment-service's, plus CANCELLED
   id (PK), eventId (unique), topic
   messageKey                    -- the orderId
   payload                       -- the exact JSON to publish; card number removed once SENT or CANCELLED
-  status: PENDING | SENT | CANCELLED, attempts, lastError, createdAt, sentAt
+  status: PENDING | SENT | CANCELLED
+  attempts, lastError           -- failed publish attempts so far, and the latest failure's class (F0)
+  createdAt, sentAt
 ```
 There is no server-side cart. The cart lives only in the Buyer front-end
 and is sent whole in the `POST /orders/checkout` body. `order-service`
@@ -1991,6 +1993,11 @@ account); identity-service never issues another, so any other is a 401.
   container logs only the topic, partition and offset it will retry, at the
   default levels and at TRACE (checked once, with the Kafka client at INFO; no
   test keeps it).
+- **What else a failure logs** (F0) is its class only: a downstream service
+  that did not answer (`HttpAnswer`, the innermost cause's class, which tells a
+  refused connection from a timeout; a service that answered is logged by its
+  status), a failed JWKS fetch, a failed send and the result listeners'
+  dead-letter line (Section 5).
 
 - `POST /orders/checkout` (a token with `BUYER`; FR-B7 to FR-B12). Starts the
   saga; the steps and their order are in Section 2, order-service.
@@ -3091,7 +3098,8 @@ differences:
 - **The relay** works as payment-service's (every second, up to 100 `PENDING`
   rows in `id` order, a failure stops the pass, waits of 1, 2, 4 … up to 60 s,
   `SENT` rows kept, no transaction open during a send, the same producer
-  settings, each row to the topic it names with its `messageKey`). It declares
+  settings, each row to the topic it names with its `messageKey`, a failed send
+  logged and stored in `lastError` by its class only, F0). It declares
   six topics, all created together on its first publish and checked again
   after any failure: the four request topics, `order.succeeded` and
   `order.failed`. Only the differences:
@@ -3154,7 +3162,14 @@ inventory-service):
   partitions, keyed like the original, owned by order-service and created on
   first use, with only our two exception headers, never quoting a value (as
   inventory-service's). Replaying one by hand is safe: results are handled by
-  leg state.
+  leg state. The log line of an unexpected exception names its class only (F0).
+- **Held logger** (F0): `org.springframework.messaging.handler.HandlerMethod` at
+  INFO, because at TRACE it prints every listener call's arguments, the whole
+  `ConsumerRecord` with a charge's `transactionRef`. **The cost:** that TRACE
+  line is not available in this service unless the line is removed.
+  `ResultAtRootTraceTests` runs the charged listener with the ROOT logger at
+  TRACE (the Kafka client and `DefaultKafkaProducerFactory` kept lower): neither
+  the `transactionRef` nor the record is in any line.
 - **Switches:** `basketry.order-results.consumer.enabled`,
   `basketry.outbox.relay.enabled` and `basketry.order.timer.enabled`, all off
   in tests, which call the services directly unless a test class turns them on.

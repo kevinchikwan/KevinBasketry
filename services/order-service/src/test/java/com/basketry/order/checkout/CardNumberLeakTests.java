@@ -7,10 +7,12 @@ import com.basketry.order.outbox.OrderOutbox;
 import com.basketry.order.outbox.OutboxEvent;
 import com.basketry.order.outbox.OutboxRelay;
 import com.basketry.order.outbox.OutboxStatus;
+import com.basketry.order.support.LogLevelsRestored;
 import com.basketry.order.support.OrderServiceTestBase;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -46,6 +48,12 @@ import org.springframework.transaction.support.TransactionTemplate;
         "logging.level.org.springframework.transaction=DEBUG",
         "logging.level.org.springframework.orm.jpa=DEBUG"})
 class CardNumberLeakTests extends OrderServiceTestBase {
+
+    /** Every logger the properties above set: put back for the classes after this one. */
+    @RegisterExtension
+    static final LogLevelsRestored LEVELS = new LogLevelsRestored("com.basketry", "org.hibernate.SQL",
+            "org.springframework.kafka", "org.springframework.kafka.core.DefaultKafkaProducerFactory",
+            "org.springframework.transaction", "org.springframework.orm.jpa");
 
     /** Approved by payment-service's mock (not in its table) and used nowhere else. */
     private static final String SENTINEL = "4929117300568841";

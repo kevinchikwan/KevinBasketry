@@ -83,4 +83,14 @@ class ApplicationFileTests {
         // The name Hibernate 7 no longer logs under: a pin on it would hold nothing.
         assertThat(application.getProperty("logging.level.org.hibernate.engine.jdbc.spi.SqlExceptionHelper")).isNull();
     }
+
+    /**
+     * Spring Messaging prints every listener call's arguments, the whole record,
+     * at TRACE. Mutation, also failing ResultAtRootTraceTests: the line removed.
+     */
+    @Test
+    void theLoggerThatPrintsAListenersRecordIsHeld() {
+        assertThat(application().getProperty("logging.level.org.springframework.messaging.handler.HandlerMethod"))
+                .isEqualTo("INFO");
+    }
 }

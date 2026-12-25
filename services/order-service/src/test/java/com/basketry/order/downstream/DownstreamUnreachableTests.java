@@ -12,17 +12,23 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 /**
  * A service nobody listens for is a 503 with its own code, not an exception
- * escaping as a 500. Mutations: RestClientException not caught in HttpAnswer;
- * not caught in PromotionClient.
+ * escaping as a 500, and its log line names the failure's class only, never a
+ * message, which holds the URL (F0). Mutations: RestClientException not caught in
+ * HttpAnswer; not caught in PromotionClient; HttpAnswer logs the exception's
+ * message.
  */
 @SpringBootTest
+@ExtendWith(OutputCaptureExtension.class)
 class DownstreamUnreachableTests {
 
     @DynamicPropertySource
@@ -55,7 +61,7 @@ class DownstreamUnreachableTests {
     private PromotionClient promotion;
 
     @Test
-    void eachRefusedConnectionIsItsServicesCode() {
+    void eachRefusedConnectionIsItsServicesCode(CapturedOutput output) {
         assertThat(catchThrowableOfType(DownstreamUnavailableException.class,
                 () -> identity.account(12, "t")).code()).isEqualTo("IDENTITY_UNAVAILABLE");
         assertThat(catchThrowableOfType(DownstreamUnavailableException.class,
@@ -65,5 +71,8 @@ class DownstreamUnreachableTests {
         assertThat(catchThrowableOfType(DownstreamUnavailableException.class,
                 () -> promotion.discounts("SAVE10", new TreeMap<>(Map.of(3L, new BigDecimal("2.50"))))).code())
                 .isEqualTo("PROMOTION_UNAVAILABLE");
+        assertThat(output.getAll().lines().filter(line -> line.contains("-service did not answer: ")))
+                .hasSize(4)
+                .allSatisfy(line -> assertThat(line).matches(".*-service did not answer: [\\w.$]+Exception"));
     }
 }

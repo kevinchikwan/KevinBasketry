@@ -2,6 +2,7 @@ package com.basketry.order.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.basketry.order.support.LogLevelsRestored;
 import com.basketry.order.support.WebTestBase;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -10,6 +11,7 @@ import java.net.http.HttpResponse;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -39,6 +41,11 @@ import org.springframework.test.context.TestPropertySource;
         // output capture of whichever class started it, and the other class captures nothing.
         "basketry.test.context=jackson-message-leak"})
 class HttpJacksonMessageLeakTests extends WebTestBase {
+
+    /** Every logger the properties above set: put back for the classes after this one. */
+    @RegisterExtension
+    static final LogLevelsRestored LEVELS = new LogLevelsRestored("org.springframework.web", "org.apache.tomcat",
+            "org.apache.coyote", "org.apache.catalina", "com.basketry");
 
     private static final String SENTINEL = "4929117300568841";
     private static final String SENTINEL_HEAD = SENTINEL.substring(0, 12);

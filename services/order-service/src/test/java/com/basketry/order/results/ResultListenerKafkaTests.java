@@ -6,6 +6,7 @@ import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 
 import com.basketry.order.order.ChargeStatus;
 import com.basketry.order.order.OrderStatus;
@@ -31,7 +32,10 @@ import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.header.Header;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.test.EmbeddedKafkaBroker;
@@ -47,6 +51,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * dead-letter topics by order-service (DESIGN.md Section 5, order-service
  * results).
  */
+@ExtendWith(OutputCaptureExtension.class)
 @EmbeddedKafka(
         topics = {ResultTopics.CHARGED, ResultTopics.DECLINED, ResultTopics.REFUNDED, ResultTopics.RESERVED,
                 ResultTopics.RESERVATION_FAILED, ResultTopics.RELEASED},
@@ -152,6 +157,29 @@ class ResultListenerKafkaTests extends SagaTestBase {
                 || header.startsWith("kafka_dlt-exception-cause-fqcn"));
         await().atMost(PATIENCE).untilAsserted(() ->
                 assertThat(chargeOf(id, MERCHANT).getStatus()).isEqualTo(ChargeStatus.CHARGED));
+    }
+
+    /**
+     * An unexpected error is dead-lettered with our own message, and the log
+     * line names its class only (F0): the exception's message is not ours to
+     * quote. Mutations: the exception's own message in the header; the log line
+     * given the exception again (its message and stack trace).
+     */
+    @Test
+    void anUnexpectedErrorIsDeadLetteredAndLoggedByClassOnly(CapturedOutput output) throws Exception {
+        long id = order();
+        doThrow(new IllegalStateException("bugsentinel7q")).when(spiedSaga)
+                .apply(argThat(result -> result instanceof SagaResult.Charged));
+        int from = output.getAll().length();
+
+        send(ResultTopics.CHARGED, id, chargedJson(id, MERCHANT));
+
+        ConsumerRecord<String, String> deadLetter = TopicReader.readKey(broker, DLT, Long.toString(id), 1).getFirst();
+        assertThat(new String(deadLetter.headers().lastHeader("kafka_dlt-exception-message").value(),
+                StandardCharsets.UTF_8)).isEqualTo("Unexpected error; see the order-service log for this record");
+        assertThat(output.getAll().substring(from))
+                .contains(" to " + DLT + " after an unexpected error: java.lang.IllegalStateException")
+                .doesNotContain("bugsentinel7q");
     }
 
     /**

@@ -25,7 +25,8 @@ record HttpAnswer(int status, String body) {
             return request.exchange((sent, response) -> new HttpAnswer(response.getStatusCode().value(),
                     new String(response.getBody().readAllBytes(), StandardCharsets.UTF_8)));
         } catch (RestClientException unreachable) {
-            log.warn("{} did not answer: {}", service, rootMessage(unreachable));
+            // By class only: a message can hold the URL or a library's text (F0).
+            log.warn("{} did not answer: {}", service, rootClass(unreachable));
             throw new DownstreamUnavailableException(code, service + " did not answer", unreachable);
         }
     }
@@ -71,11 +72,12 @@ record HttpAnswer(int status, String body) {
         return value.apply(child);
     }
 
-    private static String rootMessage(Throwable failure) {
+    /** The innermost cause's class: what tells a refused connection from a timeout. */
+    private static String rootClass(Throwable failure) {
         Throwable root = failure;
         while (root.getCause() != null && root.getCause() != root) {
             root = root.getCause();
         }
-        return root.getClass().getSimpleName() + (root.getMessage() == null ? "" : ": " + root.getMessage());
+        return root.getClass().getName();
     }
 }

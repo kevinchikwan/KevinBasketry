@@ -31,7 +31,6 @@ import org.springframework.stereotype.Service;
 public class OutboxRelay {
 
     private static final Logger log = LoggerFactory.getLogger(OutboxRelay.class);
-    private static final int MAX_ERROR_LENGTH = 500;
 
     private final OutboxRepository outbox;
     private final RequestPublisher publisher;
@@ -55,11 +54,11 @@ public class OutboxRelay {
             try {
                 publisher.publish(event.getTopic(), event.getMessageKey(), event.getPayload());
             } catch (RuntimeException failed) {
-                // Never the payload. Kafka's send errors name the topic and partition, never a value
-                // (the card-number leak test sends a failing charge request).
+                // Never the payload, and the failure by class only, in the log and in lastError: a
+                // message can quote a row or a URL (F0).
                 log.warn("Could not publish outbox row {} ({}, order {}): {}",
-                        event.getId(), event.getTopic(), event.getMessageKey(), failed.toString());
-                outbox.recordFailure(event.getId(), truncated(failed.toString()));
+                        event.getId(), event.getTopic(), event.getMessageKey(), failed.getClass().getName());
+                outbox.recordFailure(event.getId(), failed.getClass().getName());
                 return false;
             }
             outbox.markSent(event.getId(), clock.instant(), scrub.scrubbed(event.getPayload()));
@@ -67,7 +66,4 @@ public class OutboxRelay {
         return true;
     }
 
-    private static String truncated(String message) {
-        return message.length() <= MAX_ERROR_LENGTH ? message : message.substring(0, MAX_ERROR_LENGTH);
-    }
 }

@@ -2,6 +2,7 @@ package com.basketry.order.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.basketry.order.support.LogLevelsRestored;
 import com.basketry.order.support.WebTestBase;
 import java.io.ByteArrayInputStream;
 import java.net.URI;
@@ -13,6 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -41,6 +43,11 @@ import org.springframework.web.filter.AbstractRequestLoggingFilter;
         "logging.level.org.apache.catalina=DEBUG",
         "logging.level.com.basketry=DEBUG"})
 class HttpCardNumberLeakTests extends WebTestBase {
+
+    /** Every logger the properties above set: put back for the classes after this one. */
+    @RegisterExtension
+    static final LogLevelsRestored LEVELS = new LogLevelsRestored("org.springframework.web", "org.apache.tomcat",
+            "org.apache.coyote", "org.apache.catalina", "com.basketry");
 
     private static final String SENTINEL = "4929117300568841";
     private static final String SENTINEL_HEAD = SENTINEL.substring(0, 12);
