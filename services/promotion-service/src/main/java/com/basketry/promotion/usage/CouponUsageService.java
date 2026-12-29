@@ -73,8 +73,9 @@ public class CouponUsageService {
                 log.debug("Event {} (orderId {}) was already counted", event.eventId(), event.orderId());
                 return Outcome.ALREADY_COUNTED;
             }
-            log.error("Event {} (orderId {}) broke a constraint other than the primary key", event.eventId(),
-                    event.orderId(), violation);
+            // By class only: the database's message can quote the failing row (F0).
+            log.error("Event {} (orderId {}) broke a constraint other than the primary key: {}", event.eventId(),
+                    event.orderId(), violation.getClass().getName());
             throw new CouponUsageNotRecordedException("The usage row broke a constraint other than "
                     + PRIMARY_KEY);
         }

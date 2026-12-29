@@ -14,6 +14,7 @@ import com.basketry.promotion.coupon.DiscountType;
 import com.basketry.promotion.support.PromotionServiceTestBase;
 import com.basketry.promotion.usage.CouponUsageService.Outcome;
 import java.math.BigDecimal;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -173,5 +174,31 @@ class CouponUsageServiceTests extends PromotionServiceTestBase {
         assertThatThrownBy(() -> usages.record(event(UUID.randomUUID(), 7, "SPRING10")))
                 .isInstanceOf(CouponUsageNotRecordedException.class)
                 .hasNoCause();
+    }
+
+    /**
+     * On PostgreSQL the message of a refused row quotes the row, so the line
+     * names the exception's class and nothing from its message or its cause's
+     * (F0). Mutation: the exception itself passed to the log call again (its
+     * message and stack trace printed).
+     */
+    @Test
+    void aViolationOtherThanThePrimaryKeyIsLoggedByClassOnly(CapturedOutput output) {
+        String sentinel = "ROWTEXT5K8W";
+        UUID eventId = UUID.randomUUID();
+        coupon("SPRING10", FAR_FUTURE);
+        doThrow(new DataIntegrityViolationException("could not execute statement [" + sentinel + "]",
+                new SQLException("Failing row contains (" + sentinel + ")"))).when(spiedRows).saveAndFlush(any());
+        int from = output.getAll().length();
+
+        assertThatThrownBy(() -> usages.record(event(eventId, 78, "SPRING10")))
+                .isInstanceOf(CouponUsageNotRecordedException.class);
+
+        String logged = output.getAll().substring(from);
+        assertThat(logged).doesNotContain(sentinel);
+        assertThat(logged.lines().filter(line -> line.contains(eventId.toString())))
+                .singleElement().satisfies(line -> assertThat(line).contains(" ERROR ")
+                        .endsWith(" : Event " + eventId + " (orderId 78) broke a constraint other than the primary key: "
+                                + DataIntegrityViolationException.class.getName()));
     }
 }

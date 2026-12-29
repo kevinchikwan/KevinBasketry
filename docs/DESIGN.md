@@ -2285,9 +2285,8 @@ account); identity-service never issues another, so any other is a 401.
   (`application/json`), with Tomcat's ERROR line printing the exception's
   message at the default levels; now
   `{"title":"Internal Server Error","status":500,"instance":"/coupons"}`
-  (`application/problem+json`). The order.succeeded listener still logs a
-  refused usage row's whole exception at ERROR: that row holds only ids
-  (`eventId`, the coupon's id, `orderId`) and a time, never a code.
+  (`application/problem+json`). For a refused usage row the order.succeeded
+  listener logs the exception's class only, like every other line (F0).
 - **Held loggers** (F0). application.yml holds, whatever level a debugging
   session gives their packages (only a setting for the exact name overrides
   one; `ApplicationFileTests`): `org.hibernate.orm.jdbc.error` (Hibernate 7's
