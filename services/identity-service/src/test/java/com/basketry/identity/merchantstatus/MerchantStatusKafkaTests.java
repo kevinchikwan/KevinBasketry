@@ -222,9 +222,10 @@ class MerchantStatusKafkaTests {
 
     /**
      * A bug is not a database failure: it must not block the partition. The
-     * log line names the exception's class, never its message: a library's
-     * message is not ours to vouch for. Mutation: the line logs the exception
-     * the listener threw, with its message.
+     * log line names the exception's class only, and the dead letter's message
+     * header is a fixed text: a library's message is not ours to vouch for
+     * (F0). Mutations: the line given the exception again (its message and
+     * stack trace); safeMessage returns the exception's own message.
      */
     @Test
     void anUnexpectedFailureGoesToTheDeadLetterTopicInsteadOfBlocking(CapturedOutput output) throws Exception {
@@ -235,10 +236,13 @@ class MerchantStatusKafkaTests {
         publish(key, event(merchant, true, 2));
 
         awaitVersion(2);
-        assertThat(deadLetters(1).getFirst().value()).isEqualTo(first);
-        assertThat(output.getAll())
-                .contains(" to " + DEAD_LETTERS + ": java.lang.IllegalStateException: "
-                        + MerchantStatusConsumerConfig.UNEXPECTED)
-                .doesNotContain("UNEXPECTEDSENTINEL");
+        ConsumerRecord<String, String> deadLetter = deadLetters(1).getFirst();
+        assertThat(deadLetter.value()).isEqualTo(first);
+        assertThat(header(deadLetter, KafkaHeaders.DLT_EXCEPTION_FQCN)).isEqualTo("java.lang.IllegalStateException");
+        assertThat(header(deadLetter, KafkaHeaders.DLT_EXCEPTION_MESSAGE))
+                .isEqualTo(MerchantStatusConsumerConfig.UNEXPECTED);
+        assertThat(output.getAll()).doesNotContain("UNEXPECTEDSENTINEL");
+        assertThat(output.getAll().lines())
+                .anyMatch(line -> line.endsWith(" to " + DEAD_LETTERS + ": java.lang.IllegalStateException"));
     }
 }

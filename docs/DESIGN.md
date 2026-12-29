@@ -1404,7 +1404,8 @@ shape for review.
   levels; now
   `{"title":"Internal Server Error","status":500,"instance":"/internal/accounts/merchant-link"}`
   (`application/problem+json`). Both measured over a real port on
-  PostgreSQL.- **Held loggers** (F0), the same as promotion-service's: application.yml
+  PostgreSQL.
+- **Held loggers** (F0), the same as promotion-service's: application.yml
   holds `org.hibernate.orm.jdbc.error` off, and at INFO `org.hibernate.orm.jdbc`,
   `org.hibernate.orm.core`, `org.hibernate.orm.resource`, `org.postgresql`,
   `org.springframework.transaction`, `DataSourceUtils`, the whole
@@ -1421,12 +1422,11 @@ shape for review.
   the ROOT logger at TRACE. Without the `org.hibernate.orm.jdbc.error` line,
   Hibernate's WARN prints `Failing row contains (3, buyer-...@example.com,
   $2a$10$..., t, null, f, ...)` with the whole hash.
-- **The merchant.status.changed dead letter** (F0). The log line names the
-  exception's class and only our own message (an
-  `InvalidMerchantStatusEventException`'s), as catalog-service's; any other
-  message is replaced by a fixed text. The dead letter's exception headers
-  are still Spring's defaults, the message and stack trace included (an F
-  item): the event holds only ids, a flag and versions.
+- **The merchant.status.changed consumer** (F0; Section 5, the identity-service
+  consumer): Spring Messaging's
+  `org.springframework.messaging.handler.HandlerMethod` is held at INFO too, the
+  dead-letter log line names the exception's class only, and neither a log line
+  nor a dead-letter header quotes the record.
 
 **merchant-service**
 
@@ -2760,11 +2760,33 @@ and catalog-service consume it, see below):
   Only `schemaVersion`, `merchantId`, `active` and `version` are required, and
   unknown fields are ignored.
 - **Dead-letter topic:** `merchant.status.changed.DLT`, 3 partitions, keyed like
-  the original, with the failure in Spring Kafka's standard headers. identity-service
+  the original, with only our two exception headers, as catalog-service's: the
+  exception's class and a fixed message that never quotes a value (F0; before,
+  Spring's defaults, whose message and stack trace quoted the bad field). identity-service
   owns it and creates it before its first publish, not at startup, because the
   broker does not auto-create topics. If the publish fails, the record is tried
   again, not dropped. Nothing consumes the topic: replaying it by hand after a
-  fix is safe, because of the version check.
+  fix is safe, because of the version check. **The dead letter's value still
+  holds the malformed record**, byte for byte, because a repair needs it, so
+  the dead-letter topic is as sensitive as the topic it copies.
+- **Logging** (F0). A real event holds no personal data, but a malformed record
+  can hold anything, so no log line prints a record or a value from it. The
+  dead-letter line names the record's place and the exception's class.
+  application.yml holds `org.springframework.messaging.handler.HandlerMethod`
+  at INFO, because at TRACE it prints every listener call's whole record (**the
+  cost:** that TRACE line is not available in this service unless the line is
+  removed). `KafkaRecordLogging`, as order-service's and payment-service's,
+  gives Spring Kafka's lines a record's place only (`KafkaTemplate` printed the
+  dead letter whole at TRACE) and replaces Spring Boot's producer listener,
+  which on a failed dead-letter send printed the key and the first 100
+  characters of the value at ERROR, an email among them (measured); ours names
+  the topic only, not the key, which is the bad record's own.
+  `MerchantStatusAtRootTraceTests` sends an email in a valid event and in three
+  malformed ones with the ROOT logger at TRACE and checks the log and the
+  headers; `DeadLetterSendFailureLeakTests` makes the send fail. Never run
+  `org.apache.kafka.clients` or
+  `org.springframework.kafka.core.DefaultKafkaProducerFactory` at TRACE: they
+  print whole records.
 - **Switch:** `basketry.merchant-status.consumer.enabled`, off in tests, which
   call the handler directly unless a test class turns the listener on.
 

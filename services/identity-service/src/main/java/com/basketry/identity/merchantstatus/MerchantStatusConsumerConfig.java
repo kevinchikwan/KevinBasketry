@@ -1,5 +1,6 @@
 package com.basketry.identity.merchantstatus;
 
+import java.nio.charset.StandardCharsets;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.common.TopicPartition;
 import org.slf4j.Logger;
@@ -32,10 +33,10 @@ import org.springframework.util.backoff.FixedBackOff;
  *       skipping could lose a deactivation for good.</li>
  *   <li>If the dead-letter publish fails, the record is tried again, not
  *       dropped.</li>
- *   <li>The log line names the exception's class and only a message of ours
- *       (as catalog-service's): any other message, a library's, is not ours to
- *       vouch for. The dead letter's exception headers are still Spring's
- *       defaults, with message and stack trace (an F item).</li>
+ *   <li>The log line names the exception's class only (F0). The dead letter
+ *       keeps the original value; its exception headers are only ours, as
+ *       catalog-service's: the class and a message that never quotes a
+ *       value.</li>
  * </ul>
  */
 @Configuration(proxyBeanMethods = false)
@@ -43,7 +44,7 @@ import org.springframework.util.backoff.FixedBackOff;
 class MerchantStatusConsumerConfig {
 
     private static final Logger log = LoggerFactory.getLogger(MerchantStatusConsumerConfig.class);
-    static final String UNEXPECTED = "an unexpected error, its message not logged";
+    static final String UNEXPECTED = "Unexpected error; see the identity-service log for this record";
 
     /** Read by {@link KafkaAdmin#initialize()}, on first use: startup never touches Kafka. */
     @Bean
@@ -62,10 +63,15 @@ class MerchantStatusConsumerConfig {
         // Partition -1: the producer chooses by key, so one merchant's dead letters stay in order.
         DeadLetterPublishingRecoverer publisher = new DeadLetterPublishingRecoverer(kafka,
                 (record, failure) -> new TopicPartition(properties.deadLetterTopic(), -1));
+        publisher.setExceptionHeadersCreator((headers, failure, isKey, names) -> {
+            headers.add(names.getExceptionInfo().getExceptionFqcn(),
+                    reported(failure).getClass().getName().getBytes(StandardCharsets.UTF_8));
+            headers.add(names.getExceptionInfo().getExceptionMessage(),
+                    safeMessage(failure).getBytes(StandardCharsets.UTF_8));
+        });
         ConsumerAwareRecordRecoverer recoverer = (record, consumer, failure) -> {
-            Throwable reported = reported(failure);
-            log.error("Sending record {}-{}@{} to {}: {}: {}", record.topic(), record.partition(), record.offset(),
-                    properties.deadLetterTopic(), reported.getClass().getName(), safeMessage(reported));
+            log.error("Sending record {}-{}@{} to {}: {}", record.topic(), record.partition(), record.offset(),
+                    properties.deadLetterTopic(), reported(failure).getClass().getName());
             if (!admin.initialize()) {
                 throw new IllegalStateException("Kafka is not reachable: could not check the dead-letter topic");
             }
@@ -107,12 +113,13 @@ class MerchantStatusConsumerConfig {
     }
 
     /**
-     * A refusal's own message (InvalidMerchantStatusEventException: a fixed
-     * text, or the schemaVersion or Jackson's message about the value, which
-     * holds only ids, a flag and versions). Any other message is not ours to
-     * vouch for, so the log line has a fixed text instead (as catalog-service).
+     * A refusal's own message, which by construction never quotes a value. Any
+     * other message is not ours to vouch for, so it is replaced (as
+     * catalog-service).
      */
-    static String safeMessage(Throwable reported) {
-        return reported instanceof InvalidMerchantStatusEventException invalid ? invalid.getMessage() : UNEXPECTED;
+    static String safeMessage(Throwable failure) {
+        return reported(failure) instanceof InvalidMerchantStatusEventException invalid
+                ? invalid.getMessage()
+                : UNEXPECTED;
     }
 }

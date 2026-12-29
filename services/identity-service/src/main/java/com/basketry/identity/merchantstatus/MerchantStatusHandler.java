@@ -62,12 +62,12 @@ public class MerchantStatusHandler {
             // First, because another schema version may not have the fields below.
             JsonNode schemaVersion = tree.path("schemaVersion");
             if (!schemaVersion.isInt() || schemaVersion.intValue() != SCHEMA_VERSION) {
-                throw new InvalidMerchantStatusEventException("Unknown schemaVersion: " + schemaVersion);
+                throw new InvalidMerchantStatusEventException("schemaVersion is missing or not " + SCHEMA_VERSION);
             }
             event = json.treeToValue(tree, MerchantStatusEvent.class);
         } catch (JacksonException unreadable) {
-            throw new InvalidMerchantStatusEventException("Unreadable value: " + unreadable.getOriginalMessage(),
-                    unreadable);
+            // Jackson's message quotes the input, so neither it nor the exception is passed on.
+            throw new InvalidMerchantStatusEventException("The value is not valid JSON, or a field has the wrong type");
         }
         if (event.merchantId() == null || event.merchantId() <= 0) {
             throw new InvalidMerchantStatusEventException("merchantId is missing or not positive");

@@ -29,6 +29,9 @@ class ApplicationFileTests {
      * org.springframework.transaction line removed; the
      * org.springframework.orm.jpa line removed; DataSourceUtils at DEBUG;
      * HandlerMethod at TRACE; ExceptionHandlerExceptionResolver at DEBUG.
+     * Spring Messaging's HandlerMethod is held too: it prints every listener
+     * call's whole record at TRACE (MerchantStatusAtRootTraceTests). Mutation:
+     * the org.springframework.messaging.handler.HandlerMethod line removed.
      */
     @Test
     void loggersThatPrintValuesAreHeld() {
@@ -51,6 +54,8 @@ class ApplicationFileTests {
                 .isEqualTo("INFO");
         assertThat(application.getProperty(
                 "logging.level.org.springframework.web.servlet.mvc.method.annotation.ExceptionHandlerExceptionResolver"))
+                .isEqualTo("INFO");
+        assertThat(application.getProperty("logging.level.org.springframework.messaging.handler.HandlerMethod"))
                 .isEqualTo("INFO");
         // Names that Hibernate 7 no longer logs under: a pin on them would hold nothing.
         assertThat(application.getProperty("logging.level.org.hibernate.engine.jdbc.spi.SqlExceptionHelper")).isNull();
