@@ -4,12 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.basketry.conversation.support.LogCanaries;
+import com.basketry.conversation.support.LogLevelsRestored;
 import com.basketry.conversation.thread.Message;
 import com.basketry.conversation.thread.MessageRepository;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -27,7 +29,8 @@ import org.springframework.test.context.TestPropertySource;
  * exception whose message holds the body, as PostgreSQL's does, so the H2 run
  * proves it too. On H2 and in postgresTest. The held loggers (application.yml)
  * stay held: the levels here are set on their parent packages, as a debugging
- * session would. Its own context (basketry.test.context).
+ * session would, and put back afterwards (LogLevelsRestored). Its own context
+ * (basketry.test.context).
  */
 @ExtendWith(OutputCaptureExtension.class)
 @TestPropertySource(properties = {
@@ -39,6 +42,10 @@ import org.springframework.test.context.TestPropertySource;
         "logging.pattern.console=" + LogCanaries.PATTERN,
         "basketry.test.context=unexpected-error"})
 class UnexpectedErrorTests extends DatabaseRefusalTestBase {
+
+    @RegisterExtension
+    static final LogLevelsRestored LEVELS = new LogLevelsRestored("org.springframework", "org.springframework.web",
+            "org.springframework.security", "com.basketry", "org.hibernate");
 
     private static final String STUB_SENTINEL = "STUBSENTINEL";
 
@@ -55,7 +62,7 @@ class UnexpectedErrorTests extends DatabaseRefusalTestBase {
         // Without these the check below would pass on an empty capture.
         assertThat(output.getAll()).contains(UNEXPECTED_LINE);
         LogCanaries.assertEachLogged(output.getAll(), "org.springframework.web", "org.springframework.security",
-                "com.basketry", "org.hibernate", "org.springframework.orm", "org.springframework.jdbc");
+                "com.basketry", "org.hibernate", "org.springframework.jdbc");
         assertNoLineHolds(output.getAll(), SENTINEL);
     }
 
@@ -76,7 +83,7 @@ class UnexpectedErrorTests extends DatabaseRefusalTestBase {
 
         assertThat(output.getAll()).contains(UNEXPECTED_LINE);
         LogCanaries.assertEachLogged(output.getAll(), "org.springframework.web", "com.basketry",
-                "org.springframework.orm");
+                "org.hibernate");
         assertNoLineHolds(output.getAll(), STUB_SENTINEL);
     }
 

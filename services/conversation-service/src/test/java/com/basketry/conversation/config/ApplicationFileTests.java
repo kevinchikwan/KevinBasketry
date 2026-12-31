@@ -121,6 +121,30 @@ class ApplicationFileTests {
     }
 
     /**
+     * An exception's message, which can be the database's error text with a
+     * body, is also printed by JpaTransactionManager at DEBUG when the commit
+     * itself raised it (RefusedRowAtRootTraceTests; the whole package is held),
+     * and by Spring MVC when it hands an exception the controller did not catch
+     * to the catch-all: HandlerMethod at TRACE and
+     * ExceptionHandlerExceptionResolver at DEBUG
+     * (UncaughtExceptionAtRootTraceTests). Mutations, each also failing the
+     * test named: the org.springframework.orm.jpa line removed; the
+     * HandlerMethod line removed; the ExceptionHandlerExceptionResolver line
+     * removed.
+     */
+    @Test
+    void loggersThatPrintAnExceptionsMessageAreHeld() {
+        Properties application = application();
+
+        assertThat(application.getProperty("logging.level.org.springframework.orm.jpa")).isEqualTo("INFO");
+        assertThat(application.getProperty("logging.level.org.springframework.web.method.HandlerMethod"))
+                .isEqualTo("INFO");
+        assertThat(application.getProperty(
+                "logging.level.org.springframework.web.servlet.mvc.method.annotation.ExceptionHandlerExceptionResolver"))
+                .isEqualTo("INFO");
+    }
+
+    /**
      * The caller's bearer token goes to order-service: its URL, and
      * identity-service's, come from configuration only. Mutation: a fixed
      * order-service URL with no variable.

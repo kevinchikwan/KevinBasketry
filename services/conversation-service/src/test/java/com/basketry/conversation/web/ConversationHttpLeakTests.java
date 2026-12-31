@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.basketry.conversation.support.ConversationServiceTestBase;
 import com.basketry.conversation.support.LogCanaries;
+import com.basketry.conversation.support.LogLevelsRestored;
 import com.basketry.conversation.support.TestTokens;
 import java.io.ByteArrayInputStream;
 import java.net.URI;
@@ -18,6 +19,7 @@ import java.util.Locale;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -30,13 +32,13 @@ import org.springframework.test.context.TestPropertySource;
  * real HTTP, neither is in any log line, and the body is in no answer, while
  * Spring's web layer, Spring Security, the HTTP client and our packages log at
  * TRACE, Tomcat (org.apache.catalina, where its DEBUG lines are) and the
- * persistence layer (Hibernate, Spring's ORM and JDBC) at DEBUG; Spring's
- * transaction support stays held at INFO (application.yml). Through opening a thread, a buyer's reply, a
+ * persistence layer (Hibernate, Spring's JDBC) at DEBUG; Spring's transaction
+ * and JPA support stay held at INFO (application.yml). Through opening a thread, a buyer's reply, a
  * merchant's reply and a reopen; each 401, 403 (the body never read), 415,
  * 413 (chunked too), 400, 404 and 409; and order-service answering 404, 401,
  * 503, 500 and nonsense. Every logger turned up here must have logged a line
- * (LogCanaries), so an empty capture cannot pass. Its own context
- * (basketry.test.context).
+ * (LogCanaries), so an empty capture cannot pass; the levels are put back
+ * afterwards (LogLevelsRestored). Its own context (basketry.test.context).
  *
  * <p>Not covered: the JDK HttpClient's own debug output, which goes to
  * System.Logger only with -Djdk.internal.httpclient.debug=true, and the
@@ -51,11 +53,15 @@ import org.springframework.test.context.TestPropertySource;
         "logging.level.com.basketry=TRACE",
         "logging.level.org.apache.catalina=DEBUG",
         "logging.level.org.hibernate=DEBUG",
-        "logging.level.org.springframework.orm=DEBUG",
         "logging.level.org.springframework.jdbc=DEBUG",
         "logging.pattern.console=" + LogCanaries.PATTERN,
         "basketry.test.context=http-leak"})
 class ConversationHttpLeakTests extends ConversationServiceTestBase {
+
+    @RegisterExtension
+    static final LogLevelsRestored LEVELS = new LogLevelsRestored("org.springframework.web",
+            "org.springframework.security", "com.basketry", "org.apache.catalina", "org.hibernate",
+            "org.springframework.jdbc");
 
     private static final String SENTINEL = "LEAKSENTINEL";
     private static final String REFERENCE = "ORD-ABCDEFGHIJKLMNOPQRST";
@@ -172,8 +178,7 @@ class ConversationHttpLeakTests extends ConversationServiceTestBase {
         LogCanaries.assertEachLogged(output.getAll(), "org.springframework.web.servlet",
                 "org.springframework.web.client", "org.springframework.security",
                 "com.basketry.conversation.order", "com.basketry.conversation.thread",
-                "org.apache.catalina", "org.hibernate", "org.springframework.orm",
-                "org.springframework.jdbc");
+                "org.apache.catalina", "org.hibernate", "org.springframework.jdbc");
         String logged = output.getAll();
         assertThat(holdsTheBody(logged)).as("a log line holds the body").isFalse();
         for (String token : List.of(BUYER_JWT, MERCHANT_JWT, OTHER_BUYER_JWT, ADMIN_JWT, NO_CAPABILITY_JWT,

@@ -62,12 +62,24 @@ spring:
 #   or TRACE (Spring's TransactionTemplate, TransactionInterceptor and
 #   DataSourceUtils). The cost: Spring's transaction debugging is not available
 #   in this service unless this line is removed;
+# - an exception the commit itself raised, the same database text, at DEBUG
+#   (Spring's JpaTransactionManager; the whole org.springframework.orm.jpa
+#   package is held). The cost: Spring's JPA debugging (a transaction or an
+#   EntityManager opened, committed, rolled back, closed) is not available in
+#   this service unless this line is removed;
 # - every bound value and the failing row at TRACE (the PostgreSQL driver,
 #   org.postgresql), and a statement's toString, which the driver fills with
 #   its bound values, at TRACE (Hibernate's statement registry,
 #   org.hibernate.orm.resource). The cost: driver and statement tracing is not
-#   available in this service unless these lines are removed.
-# The service itself logs only the exception's class (MessageController).
+#   available in this service unless these lines are removed;
+# - an exception the controller did not catch, with its message, when Spring MVC
+#   hands it to the catch-all handler: as the handler's argument at TRACE
+#   (org.springframework.web.method.HandlerMethod) and as "Resolved [...]" at
+#   DEBUG (ExceptionHandlerExceptionResolver). The cost: Spring MVC's TRACE line
+#   of every handler call's arguments and its DEBUG line of every handled
+#   exception are not available in this service unless these lines are removed.
+# The service itself logs only the exception's class (MessageController,
+# ConversationExceptionHandler).
 logging:
   level:
     org.hibernate.orm.jdbc: INFO
@@ -75,9 +87,12 @@ logging:
     org.springframework.jdbc.core.StatementCreatorUtils: INFO
     org.hibernate.orm.jdbc.error: "OFF"
     org.springframework.transaction: INFO
+    org.springframework.orm.jpa: INFO
     org.springframework.jdbc.datasource.DataSourceUtils: INFO
     org.hibernate.orm.resource: INFO
     org.postgresql: INFO
+    org.springframework.web.method.HandlerMethod: INFO
+    org.springframework.web.servlet.mvc.method.annotation.ExceptionHandlerExceptionResolver: INFO
 
 # The health endpoint only, with no details (no database or disk information).
 management:

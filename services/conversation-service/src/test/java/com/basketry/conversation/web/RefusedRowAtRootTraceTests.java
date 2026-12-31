@@ -3,9 +3,11 @@ package com.basketry.conversation.web;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.basketry.conversation.support.LogCanaries;
+import com.basketry.conversation.support.LogLevelsRestored;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.context.TestPropertySource;
@@ -17,7 +19,8 @@ import org.springframework.test.context.TestPropertySource;
  * alarm for loggers neither DESIGN nor application.yml names (a new library,
  * an upgrade that moves a category). Only application.yml's own pins hold
  * here: a setting for the exact name is the only thing that overrides them.
- * Its own context (basketry.test.context).
+ * ROOT is put back afterwards (LogLevelsRestored). Its own context
+ * (basketry.test.context).
  */
 @Tag("postgres")
 @ExtendWith(OutputCaptureExtension.class)
@@ -26,6 +29,9 @@ import org.springframework.test.context.TestPropertySource;
         "logging.pattern.console=" + LogCanaries.PATTERN,
         "basketry.test.context=refused-row-root-trace"})
 class RefusedRowAtRootTraceTests extends DatabaseRefusalTestBase {
+
+    @RegisterExtension
+    static final LogLevelsRestored LEVELS = new LogLevelsRestored();
 
     /**
      * The PostgreSQL driver logs nothing at INFO, so it has no canary here; with
@@ -37,14 +43,37 @@ class RefusedRowAtRootTraceTests extends DatabaseRefusalTestBase {
      */
     @Test
     void noLoggerAtTraceQuotesTheRefusedRow(CapturedOutput output) throws Exception {
+        int from = output.getAll().length();
         bothRefusedByTheDatabase();
 
-        // Without these the check below would pass on an empty capture.
-        assertThat(output.getAll()).contains(UNEXPECTED_LINE);
-        assertThat(output.getAll().lines().filter(line -> line.startsWith("LOG TRACE ")).count())
+        assertTheCaptureIsAtTrace(since(output, from));
+        assertNoLineHolds(since(output, from), SENTINEL);
+    }
+
+    /**
+     * Mutation: application.yml's org.springframework.orm.jpa line removed
+     * (JpaTransactionManager prints an exception the commit raised, at DEBUG).
+     * The test above cannot detect it: there the explicit flush is refused.
+     */
+    @Test
+    void noLoggerAtTraceQuotesTheRowRefusedByTheCommit(CapturedOutput output) throws Exception {
+        int from = output.getAll().length();
+        bothRefusedByTheCommit();
+
+        assertTheCaptureIsAtTrace(since(output, from));
+        assertNoLineHolds(since(output, from), SENTINEL);
+    }
+
+    /**
+     * Without this the check after it would pass on an empty capture. Only the
+     * test's own lines count, so no logger that writes only at startup (Hikari)
+     * is a canary here.
+     */
+    private static void assertTheCaptureIsAtTrace(String logged) {
+        assertThat(logged).contains(UNEXPECTED_LINE);
+        assertThat(logged.lines().filter(line -> line.startsWith("LOG TRACE ")).count())
                 .as("TRACE lines captured").isGreaterThan(100);
-        LogCanaries.assertEachLogged(output.getAll(), "org.springframework.web", "org.springframework.security",
-                "org.springframework.orm", "org.hibernate", "com.zaxxer.hikari", "com.basketry");
-        assertNoLineHolds(output.getAll(), SENTINEL);
+        LogCanaries.assertEachLogged(logged, "org.springframework.web", "org.springframework.security",
+                "org.springframework.jdbc", "org.hibernate", "com.basketry");
     }
 }

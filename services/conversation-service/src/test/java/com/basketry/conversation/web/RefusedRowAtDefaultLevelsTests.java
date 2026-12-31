@@ -26,10 +26,25 @@ class RefusedRowAtDefaultLevelsTests extends DatabaseRefusalTestBase {
     /** Mutation: application.yml's org.hibernate.orm.jdbc.error line removed (Hibernate logs the row at WARN). */
     @Test
     void theRefusedRowIsInNoLineAtTheServicesLevels(CapturedOutput output) throws Exception {
+        int from = output.getAll().length();
         bothRefusedByTheDatabase();
 
         // The canary: the controller's ERROR line, so the capture is not empty.
-        assertThat(output.getAll()).contains("LOG ERROR " + UNEXPECTED_LINE);
-        assertNoLineHolds(output.getAll(), SENTINEL);
+        assertThat(since(output, from)).contains("LOG ERROR " + UNEXPECTED_LINE);
+        assertNoLineHolds(since(output, from), SENTINEL);
+    }
+
+    /**
+     * Mutation: the controller logs the exception's message. It cannot detect
+     * application.yml's org.springframework.orm.jpa line removed, which needs
+     * DEBUG (RefusedRowAtRootTraceTests).
+     */
+    @Test
+    void theRowRefusedByTheCommitIsInNoLineAtTheServicesLevels(CapturedOutput output) throws Exception {
+        int from = output.getAll().length();
+        bothRefusedByTheCommit();
+
+        assertThat(since(output, from)).contains("LOG ERROR " + UNEXPECTED_LINE);
+        assertNoLineHolds(since(output, from), SENTINEL);
     }
 }

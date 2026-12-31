@@ -1181,8 +1181,9 @@ Message
   body                          -- 1 to 2,000 code points, stored stripped (rules in Section 3)
   sentAt
 ```
-Port 8087, database `conversation`. No Kafka, no `/internal/**` endpoint, no
-Admin access (no requirement asks for it).
+Port 8087, database `conversation`. No Kafka (so no outbox, no listener test
+and no `KafkaRecordLogging`), no `/internal/**` endpoint, no Admin access (no
+requirement asks for it).
 
 - **References are checked once, by order-service.** When a buyer's first
   message creates a thread, conversation-service calls `GET
@@ -2471,7 +2472,7 @@ Endpoints:
   and on failure (each 401 and 403, whose body is never read; the 415; the 413,
   chunked too; each 400, 404 and 409; and order-service answering 404, 401,
   503, 500 and nonsense), with Tomcat (`org.apache.catalina`) and the
-  persistence layer (Hibernate, Spring's ORM and JDBC) at DEBUG. Every logger
+  persistence layer (Hibernate, Spring's JDBC) at DEBUG. Every logger
   it turns up must have logged a line, so an empty capture cannot pass.
   `UnexpectedErrorTests` has the database refuse a row with a sentinel body in
   flight (a CHECK added for the test), and the repository throw an exception
@@ -2480,7 +2481,14 @@ Endpoints:
   PostgreSQL only, the refused row is also checked with the ROOT logger at TRACE
   (`RefusedRowAtRootTraceTests`: loggers nobody has named) and at the levels
   the service runs with (`RefusedRowAtDefaultLevelsTests`: the production case);
-  only the test's own DDL may name the sentinel. The JDK HttpClient's
+  only the test's own DDL may name the sentinel. Both also have a message
+  refused only at the commit, by a deferred exclusion constraint. What the
+  controller does not catch reaches the catch-all
+  (`ConversationExceptionHandler`, there since the first endpoint, so F0 changed
+  no answer): the bare 500, logged by class only.
+  `UncaughtExceptionAtDefaultLevelsTests` and `UncaughtExceptionAtRootTraceTests`
+  send it an exception thrown before the controller and an `Error` from the
+  service, each with a sentinel in its message. The JDK HttpClient's
   own debug output (`-Djdk.internal.httpclient.debug`) is not covered.
 - **Held loggers.** Some loggers print a body at a level a debugging session
   might turn on, so application.yml holds them whatever level their packages
@@ -2508,7 +2516,14 @@ Endpoints:
   DEBUG or TRACE: held at INFO. **The cost:** Spring's transaction debugging
   (begin, commit and rollback lines) is not available in this service without
   removing that line, and a database error is diagnosed from the exception's
-  class in the log and by reproducing it, never from its text.
+  class in the log and by reproducing it, never from its text. Three more are
+  held at INFO as in every service (F0): the whole `org.springframework.orm.jpa`
+  package (`JpaTransactionManager` prints an exception the commit itself raised,
+  at DEBUG), and Spring MVC's `org.springframework.web.method.HandlerMethod` and
+  `ExceptionHandlerExceptionResolver`, which print an exception handed to the
+  catch-all, message included, at TRACE and at DEBUG. **The cost:** Spring's JPA
+  debugging, and Spring MVC's lines of a handler's arguments and of a handled
+  exception, are not available in this service unless those lines are removed.
 
 **platform-service**
 - `GET /platform/stats` — GMV, commission, order counts
@@ -2693,9 +2708,10 @@ and catalog-service consume it, see below):
     all the others.
   - **Kafka down.** The row stays `PENDING`, with `attempts` and `lastError`
     updated, and the relay waits 1, 2, 4 … up to 60 s between attempts, resetting
-    on success. `lastError` holds only the failed send's exception class, never
-    its message, because a message can quote a row or a URL (F0); every other
-    service's outbox follows this rule as its F0 commit lands. There is no
+    on success. In every outbox, `lastError` holds only the failed send's
+    exception class, never its message, because a message can quote a row or a
+    URL (F0; catalog-service's stock-row outbox sends over HTTP, so there it is
+    the answer's status or the exception's class). There is no
     `FAILED` status, because giving up on a row would lose the event. Nothing
     is lost while the database keeps the row: on Postgres it survives
     restarts, on H2 it does not (Section 7, Local development).

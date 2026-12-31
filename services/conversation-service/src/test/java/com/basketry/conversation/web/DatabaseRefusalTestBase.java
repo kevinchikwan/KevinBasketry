@@ -7,6 +7,7 @@ import com.basketry.conversation.support.WebTestBase;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
+import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.test.json.JsonAssert;
 import org.springframework.test.json.JsonCompareMode;
 
@@ -15,8 +16,9 @@ import org.springframework.test.json.JsonCompareMode;
  * 3, conversation-service, Logging): a CHECK added for the test only refuses a
  * body holding {@link #SENTINEL}, so the database's own error text holds it
  * (PostgreSQL: "Failing row contains (..., body, ...)"; H2 2.x names only the
- * constraint). Opening a thread and adding to one are each refused: a bare 500,
- * nothing stored. The subclasses differ only in their log levels, each in its
+ * constraint). Opening a thread and adding to one are each refused, at the
+ * insert by that CHECK, or only at the commit by a deferred constraint: a bare
+ * 500, nothing stored. The subclasses differ only in their log levels, each in its
  * own context (basketry.test.context), so each output capture is its own.
  */
 abstract class DatabaseRefusalTestBase extends WebTestBase {
@@ -28,6 +30,7 @@ abstract class DatabaseRefusalTestBase extends WebTestBase {
             + "org.springframework.dao.DataIntegrityViolationException";
 
     private static final String CONSTRAINT = "ck_test_no_sentinel";
+    private static final String DEFERRED = "ex_test_deferred";
 
     /** Opens a thread and adds to one, each with the sentinel in the body; the answers to both. */
     List<String> bothRefusedByTheDatabase() throws Exception {
@@ -47,12 +50,52 @@ abstract class DatabaseRefusalTestBase extends WebTestBase {
         }
     }
 
+    /**
+     * PostgreSQL only: adds to a thread and opens one, each refused only by the
+     * commit; the service's explicit flush succeeds. A CHECK cannot be
+     * deferred, so the constraint is an exclusion on the body's first 20
+     * characters, checked at commit, and a message with the same 20 is there
+     * already. PostgreSQL's error text quotes them.
+     */
+    void bothRefusedByTheCommit() throws Exception {
+        givenTheOrder();
+        send(BUYER_JWT, body("x-" + SENTINEL + " one")).andExpect(status().isCreated());
+        jdbc.execute("ALTER TABLE message ADD CONSTRAINT " + DEFERRED
+                + " EXCLUDE USING btree ((left(body, 20)) WITH =) DEFERRABLE INITIALLY DEFERRED");
+        try {
+            refused("x-" + SENTINEL + " two");
+            assertThat(messages()).isEqualTo(1);
+            assertThat(jdbc.queryForObject("SELECT message_count FROM thread", Integer.class)).isEqualTo(1);
+            refused(OTHER_MERCHANT, "x-" + SENTINEL + " three");
+            assertThat(threads()).isEqualTo(1);
+            assertThat(messages()).isEqualTo(1);
+            send(BUYER_JWT, body("Hello")).andExpect(status().isCreated());
+        } finally {
+            jdbc.execute("ALTER TABLE message DROP CONSTRAINT " + DEFERRED);
+        }
+    }
+
     String refused(String text) throws Exception {
-        String answer = send(BUYER_JWT, body(text)).andExpect(status().isInternalServerError()).andReturn()
+        return refused(MERCHANT, text);
+    }
+
+    private String refused(long merchantId, String text) throws Exception {
+        String answer = send(BUYER_JWT, REFERENCE, Long.toString(merchantId), body(text))
+                .andExpect(status().isInternalServerError()).andReturn()
                 .getResponse().getContentAsString(StandardCharsets.UTF_8);
         JsonAssert.comparator(JsonCompareMode.STRICT).assertIsMatch("{\"title\":\"Internal Server Error\","
-                + "\"status\":500,\"instance\":\"/orders/ORD-ABCDEFGHIJKLMNOPQRST/threads/3/messages\"}", answer);
+                + "\"status\":500,\"instance\":\"/orders/ORD-ABCDEFGHIJKLMNOPQRST/threads/" + merchantId
+                + "/messages\"}", answer);
         return answer;
+    }
+
+    /**
+     * What was logged since {@code from}, the capture's length when the test
+     * began: an earlier test's failure, printed after it (MockMvc prints the
+     * failed test's requests, bodies included), is not this test's leak.
+     */
+    static String since(CapturedOutput output, int from) {
+        return output.getAll().substring(from);
     }
 
     /**
