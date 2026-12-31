@@ -22,6 +22,19 @@ class ApplicationFileTests {
     }
 
     /**
+     * The waits a refused row's 5 attempts use (1, 2, 4 and 8 s: 15 s, well
+     * inside the saga's 2 minute deadline); the Kafka tests set shorter ones.
+     * Mutation: retry-initial at 10s.
+     */
+    @Test
+    void theRetryWaitsStartAtOneSecond() {
+        Properties application = application();
+
+        assertThat(application.getProperty("basketry.order-results.retry-initial")).isEqualTo("1s");
+        assertThat(application.getProperty("basketry.order-results.retry-max")).isEqualTo("60s");
+    }
+
+    /**
      * A charge request's outbox row holds the card number while it is PENDING
      * (DESIGN.md Section 2, order-service, the card number), and these print
      * it: Hibernate's entity printer at DEBUG, its parameter logging (the whole

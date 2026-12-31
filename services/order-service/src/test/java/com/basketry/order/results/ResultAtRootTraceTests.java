@@ -41,6 +41,8 @@ import org.springframework.test.context.TestPropertySource;
         brokerProperties = "auto.create.topics.enable=false")
 @TestPropertySource(properties = {
         "basketry.order-results.consumer.enabled=true",
+        "basketry.order-results.retry-initial=50ms",
+        "basketry.order-results.retry-max=200ms",
         "logging.level.root=TRACE",
         "logging.level.org.apache.kafka=INFO",
         "logging.level.kafka=INFO",
@@ -91,6 +93,40 @@ class ResultAtRootTraceTests extends SagaTestBase {
         List<String> leaks = logged.lines()
                 .filter(line -> line.contains(SENTINEL) || line.contains("ConsumerRecord(")).toList();
         assertThat(leaks).as("lines that print the listener's record or its transactionRef").isEmpty();
+    }
+
+    /**
+     * A charge result whose row the database refuses, at each of its 5 attempts
+     * and up to its dead letter: PostgreSQL's error text quotes the row, the
+     * transactionRef included (H2's does not). The dead letter's lines name the
+     * class only. Mutations, both on PostgreSQL: ResultConsumerConfig's
+     * dead-letter line given the exception; application.yml's
+     * org.hibernate.orm.jdbc.error line removed.
+     */
+    @Test
+    void noLoggerAtTracePrintsARefusedResultsRow(CapturedOutput output) throws Exception {
+        long id = order();
+        jdbc.execute("ALTER TABLE merchant_charge ADD CONSTRAINT ck_test_refused CHECK (transaction_ref NOT LIKE '%"
+                + SENTINEL + "%')");
+        String logged;
+        try {
+            int from = output.getAll().length();
+
+            send(id, TRANSACTION_REF);
+
+            TopicReader.readKey(broker, ResultTopics.deadLetterTopicOf(ResultTopics.CHARGED), Long.toString(id), 1);
+            await().atMost(PATIENCE).until(() -> output.getAll().substring(from).contains(" was not applied: "));
+            logged = output.getAll().substring(from);
+        } finally {
+            jdbc.execute("ALTER TABLE merchant_charge DROP CONSTRAINT ck_test_refused");
+        }
+
+        assertTheListenerWasCapturedAtTrace(logged);
+        assertThat(logged).contains("Record in retry and not yet recovered")
+                .contains(" after an unexpected error: org.springframework.dao.DataIntegrityViolationException");
+        List<String> leaks = logged.lines().filter(line -> line.contains(SENTINEL) || line.contains("ConsumerRecord(")
+                || line.contains("Failing row contains")).toList();
+        assertThat(leaks).as("lines that print the refused row, the record or its transactionRef").isEmpty();
     }
 
     private void send(long orderId, String transactionRef) throws Exception {

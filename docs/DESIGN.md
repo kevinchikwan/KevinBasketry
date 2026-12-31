@@ -2969,6 +2969,7 @@ payment-service; the requests that cause them are below):
     60 s. Its attempts are not counted: if the kind of failure changes, the
     count of 5 starts again.
 
+  order-service's result listeners follow the same rule (below);
   promotion-service dead-letters a refused usage row at once (below). The
   consumers of inventory-service, identity-service and catalog-service still
   retry every database error with no limit (ROADMAP F).
@@ -3197,9 +3198,9 @@ inventory-service):
 - **Parsing** follows catalog-service's consumer: on the JSON tree, by hand,
   `schemaVersion` checked first and only `1`, ids positive whole JSON numbers
   that fit 64 bits, `transactionRef` a string in payment-service's format,
-  `reasonCode` a string of 1 to 40 characters, a repeated field or anything
-  after the object refused, unknown fields ignored. The Kafka key is not
-  checked.
+  `reasonCode` a string of 1 to 40 characters without a NUL (PostgreSQL cannot
+  store one), a repeated field or anything after the object refused, unknown
+  fields ignored. The Kafka key is not checked.
 - **A result that cannot be applied:**
 
   | Case | Action |
@@ -3208,10 +3209,22 @@ inventory-service):
   | Unknown `schemaVersion` | Dead-letter topic, then the next record |
   | No such order or leg (data loss) | WARN, skipped, offset committed |
   | Any unexpected exception | Dead-letter topic, then the next record |
-  | Database error, a lock timeout included (anywhere in the cause chain) | Retry with no limit, seeking back, waiting 1, 2, 4 … up to 60 s; the offset is not committed |
+  | A row the database refuses (payment-service requests' retry rule, above) | 5 attempts, seeking back, waiting 1, 2, 4 and 8 s; then the dead-letter topic and the next record |
+  | Any other database error, a lock timeout included | Retry with no limit, seeking back, waiting 1, 2, 4 … up to 60 s; the offset is not committed |
 
   A dead-lettered result leaves its leg as if it never arrived, so the
   deadline or the compensation resends deal with it: nothing waits for ever.
+- **A dead-lettered `charged` result must be replayed.** Its money was taken,
+  but its leg times out like one never charged: the order ends `FAILED` with
+  `needsAttention` false and no refund request, and **the customer's money is
+  kept until the dead letter is replayed**, which reopens the order and
+  requests the refund (or completes the leg, before the deadline). This holds
+  for a malformed `charged` result (replay it fixed) as for a refused one
+  (replay it once the database accepts it). Until the repair queue can show it
+  (ROADMAP F, first item), the only traces are the dead letter and an ERROR
+  line of its own, "Charged result <topic>-<partition>@<offset> was not
+  applied", logged once the dead letter is stored. Blocking the partition
+  instead would time out every order behind it.
 - **Dead-letter topics:** `<result topic>.order-service.DLT` (six), 3
   partitions, keyed like the original, owned by order-service and created on
   first use, with only our two exception headers, never quoting a value (as
@@ -3222,8 +3235,9 @@ inventory-service):
   `ConsumerRecord` with a charge's `transactionRef`. **The cost:** that TRACE
   line is not available in this service unless the line is removed.
   `ResultAtRootTraceTests` runs the charged listener with the ROOT logger at
-  TRACE (the Kafka client and `DefaultKafkaProducerFactory` kept lower): neither
-  the `transactionRef` nor the record is in any line.
+  TRACE (the Kafka client and `DefaultKafkaProducerFactory` kept lower), with a
+  malformed result and with one whose row the database refuses, up to its dead
+  letter: neither the `transactionRef` nor the record is in any line.
 - **Switches:** `basketry.order-results.consumer.enabled`,
   `basketry.outbox.relay.enabled` and `basketry.order.timer.enabled`, all off
   in tests, which call the services directly unless a test class turns them on.

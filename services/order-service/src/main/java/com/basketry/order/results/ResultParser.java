@@ -28,7 +28,7 @@ import tools.jackson.databind.json.JsonMapper;
  *       {@code "7"} are refused.</li>
  *   <li>{@code transactionRef} is a string in payment-service's format
  *       ({@code TXN-} and 32 lowercase hex digits); {@code reasonCode} a string
- *       of 1 to 40 characters.</li>
+ *       of 1 to 40 characters without a NUL, which PostgreSQL cannot store.</li>
  *   <li>{@code eventId} and {@code occurredAt} are optional strings, not used.</li>
  *   <li>A repeated field and anything after the object are refused; unknown
  *       fields are ignored, as identity-service's and catalog-service's
@@ -121,6 +121,9 @@ public class ResultParser {
         JsonNode node = required(tree, "reasonCode");
         if (!node.isString() || node.stringValue().isEmpty() || node.stringValue().length() > MAX_REASON_CODE) {
             throw new InvalidResultException("reasonCode must be a string of 1 to " + MAX_REASON_CODE + " characters");
+        }
+        if (node.stringValue().indexOf('\0') >= 0) {
+            throw new InvalidResultException("reasonCode must not contain a NUL character");
         }
         return node.stringValue();
     }

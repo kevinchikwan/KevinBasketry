@@ -464,7 +464,11 @@ docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-s
 
 Its headers include
 `kafka_dlt-exception-message:transactionRef must be TXN- and 32 lowercase hex digits`,
-and nothing else changes. order-service's six result listeners are the six
+and nothing else changes. For a `charged` result order-service also logs an
+ERROR line of its own ("Charged result ... was not applied"): the customer may
+have been charged, and nothing refunds it until the dead letter is replayed, so
+fix it and produce it again to `order.merchant.charged` with its key
+(DESIGN.md Section 5). order-service's six result listeners are the six
 members of one consumer group, `order-service` (as payment-service's two are
 of `payment-service`); see whether it is `Stable` with its six members (a group
 shows `PreparingRebalance` or `CompletingRebalance` while it is being

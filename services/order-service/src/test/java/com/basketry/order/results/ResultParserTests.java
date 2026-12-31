@@ -95,6 +95,26 @@ class ResultParserTests {
     }
 
     /**
+     * A NUL in a reasonCode, sent as a JSON escape: PostgreSQL cannot store it.
+     * The message names the field, not the value. An empty or too long code
+     * keeps its own message. Mutation: the NUL check removed.
+     */
+    @Test
+    void aReasonCodeWithANulIsRefused() {
+        String value = "{\"schemaVersion\":1,\"orderId\":7,\"%s\":3,\"reasonCode\":\"%s\"}";
+        String nul = "\\" + "u0000";
+
+        for (String code : new String[] {nul, "5" + nul + "1", "51" + nul}) {
+            assertThat(refused(ResultTopics.DECLINED, value.formatted("merchantId", code)).getMessage())
+                    .isEqualTo("reasonCode must not contain a NUL character");
+            assertThat(refused(ResultTopics.RESERVATION_FAILED, value.formatted("productId", code)).getMessage())
+                    .isEqualTo("reasonCode must not contain a NUL character");
+        }
+        assertThat(refused(ResultTopics.DECLINED, value.formatted("merchantId", nul.repeat(41))).getMessage())
+                .isEqualTo("reasonCode must be a string of 1 to 40 characters");
+    }
+
+    /**
      * A repeated field and anything after the object are refused; the message
      * quotes no value. Mutation: STRICT_DUPLICATE_DETECTION off (the last
      * merchantId would win). FAIL_ON_TRAILING_TOKENS is on by default in

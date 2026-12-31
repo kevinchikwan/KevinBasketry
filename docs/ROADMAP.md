@@ -51,10 +51,11 @@ Status as of 25 Nov 2026. One checkbox per small commit; each should fit in a da
 - [ ] E6 README with the live URL
 
 ## F. Small items (30 to 60 minutes each)
+- [ ] order-service, before D8: a dead-lettered charged result must leave a trace the repair queue (D8) can show: set needsAttention, or request the refund; today the order ends FAILED with needsAttention false and no refund request (also true for a malformed charged result). Until then only an ERROR line and the dead letter show it, and it must be replayed by hand (DESIGN Section 5, order-service results)
 - [ ] GET /products?category=%00 is public and gives 500 on PostgreSQL (H2 accepts NUL); same for a NUL in a product name. Should be 400, body never names the value; test must run on PostgreSQL
 - [ ] identity login email with NUL: public, 500 on PostgreSQL, should be 400 (each needs a refusal-body decision; after F0, before the front ends; tests must run on PostgreSQL)
 - [ ] merchant name and category with NUL: Admin only, 500, should be 400 (each needs a refusal-body decision; after F0, before the front ends; tests must run on PostgreSQL)
-- [ ] order reasonCode in result events: length checked, NUL not; a refused row is retried without limit and holds up its partition (each needs a refusal-body decision; after F0, before the front ends; tests must run on PostgreSQL)
+- [x] order results: a reasonCode with a NUL is refused by the parser and dead-lettered at once; a row the database refuses is tried 5 times (waits 1, 2, 4, 8 s) and then dead-lettered, so it no longer holds up its partition; a dead-lettered charged result gets an ERROR line of its own
 - [x] payment: a row the database refuses is tried 5 times (waits 1, 2, 4, 8 s) and then dead-lettered, so it no longer holds up its partition; any other database error is still retried without limit (DESIGN Section 5, payment-service requests)
 - [ ] inventory GET /stock?page=2147483647&size=100 gives 500 (offset overflows an int); any merchant can send it; should be 400 (each needs a refusal-body decision; after F0)
 - [ ] inventory GET /internal/stock?productIds=1,,2 or productIds=%00 gives 500 (an empty id becomes null, NullPointerException); internal key only; should be 400 (each needs a refusal-body decision; after F0)
