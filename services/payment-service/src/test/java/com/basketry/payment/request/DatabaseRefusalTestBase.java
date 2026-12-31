@@ -11,15 +11,15 @@ import com.basketry.payment.payment.ChargeOutcome;
 import com.basketry.payment.payment.ChargeOutcome.Charged;
 import com.basketry.payment.payment.PaymentTransactionRepository;
 import com.basketry.payment.support.PaymentServiceTestBase;
+import com.basketry.payment.support.TopicReader;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.test.EmbeddedKafkaBroker;
 import org.springframework.kafka.test.context.EmbeddedKafka;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -34,16 +34,16 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
  * (PaymentService) and through the charge listener:
  * <ul>
  *   <li>a CHECK added for the test refuses the amount: directly, the
- *       exception reaches the caller; through the listener, a database failure,
- *       retried until the CHECK is dropped;</li>
+ *       exception reaches the caller; through the listener, refused 5 times
+ *       and dead-lettered;</li>
  *   <li>a lost race on (orderId, merchantId): the lookup is made to miss the
  *       row that is there, so the unique constraint refuses the insert, and the
  *       stored result is answered;</li>
  *   <li>a row refused only by the commit: directly, the exception reaches the
- *       caller; through the listener, retried until the constraint is
- *       dropped.</li>
+ *       caller; through the listener, refused 5 times and dead-lettered.</li>
  * </ul>
- * After each refusal the same charge succeeds, so every test has a line of its
+ * After each refusal the same charge succeeds (through the listener, the dead
+ * letter replayed once the constraint is dropped), so every test has a line of its
  * own that shows the capture is not empty. No statement of the test holds the
  * amount: the constraints and the seed compute it. The subclasses differ only
  * in their log levels, each in its own context (basketry.test.context).
@@ -75,11 +75,18 @@ abstract class DatabaseRefusalTestBase extends PaymentServiceTestBase {
     /** Spring Kafka's line for a record that failed and will be tried again. */
     static final String RETRY_LINE = "Record in retry and not yet recovered";
 
+    /** Our line for the refused charge's dead letter. */
+    static final String DEAD_LETTER_LINE = " to order.merchant-charge.requested.DLT after an unexpected error: "
+            + DataIntegrityViolationException.class.getName();
+
     private static final String CHECK = "ck_test_no_amount";
     private static final String DEFERRED = "ex_test_deferred";
 
     @Autowired
     private KafkaTemplate<String, String> kafka;
+
+    @Autowired
+    private EmbeddedKafkaBroker broker;
 
     @MockitoSpyBean
     PaymentTransactionRepository spiedTransactions;
@@ -107,15 +114,17 @@ abstract class DatabaseRefusalTestBase extends PaymentServiceTestBase {
         assertThat(payments.authorize(charge(orderId, MERCHANT, AMOUNT, CARD))).isInstanceOf(Charged.class);
     }
 
-    void refusedByACheckThroughTheListener(long orderId, CapturedOutput output, int from) throws Exception {
+    void refusedByACheckThroughTheListener(long orderId) throws Exception {
+        String deadLetter;
         addCheck();
         try {
             sendCharge(orderId);
-            awaitRetries(output, from);
+            deadLetter = awaitTheDeadLetter(orderId);
             assertThat(transactions.count()).isZero();
         } finally {
             dropConstraint(CHECK);
         }
+        send(orderId, deadLetter);
         awaitTheRow(orderId);
     }
 
@@ -148,8 +157,8 @@ abstract class DatabaseRefusalTestBase extends PaymentServiceTestBase {
         addDeferredExclusion();
         try {
             assertThatThrownBy(() -> payments.authorize(charge(orderId, MERCHANT, AMOUNT, CARD)))
-                    .satisfies(e -> assertThat(PaymentRequestConsumerConfig.isDatabaseFailure(e))
-                            .as("a database failure, so the listener retries it").isTrue());
+                    .satisfies(e -> assertThat(PaymentRequestConsumerConfig.isRefusedRow(e))
+                            .as("a refused row, so the listener's retries are limited").isTrue());
             assertThat(transactions.findByOrderIdAndMerchantId(orderId, MERCHANT)).isEmpty();
         } finally {
             dropConstraint(DEFERRED);
@@ -157,15 +166,17 @@ abstract class DatabaseRefusalTestBase extends PaymentServiceTestBase {
         assertThat(payments.authorize(charge(orderId, MERCHANT, AMOUNT, CARD))).isInstanceOf(Charged.class);
     }
 
-    void refusedByTheCommitThroughTheListener(long orderId, CapturedOutput output, int from) throws Exception {
+    void refusedByTheCommitThroughTheListener(long orderId) throws Exception {
+        String deadLetter;
         addDeferredExclusion();
         try {
             sendCharge(orderId);
-            awaitRetries(output, from);
+            deadLetter = awaitTheDeadLetter(orderId);
             assertThat(transactions.findByOrderIdAndMerchantId(orderId, MERCHANT)).isEmpty();
         } finally {
             dropConstraint(DEFERRED);
         }
+        send(orderId, deadLetter);
         awaitTheRow(orderId);
     }
 
@@ -205,26 +216,21 @@ abstract class DatabaseRefusalTestBase extends PaymentServiceTestBase {
     }
 
     private void sendCharge(long orderId) throws Exception {
-        kafka.send(PaymentRequestKafkaTests.CHARGE_TOPIC, Long.toString(orderId),
-                PaymentRequestKafkaTests.chargeRequest(orderId, MERCHANT, AMOUNT, CARD)).get();
+        send(orderId, PaymentRequestKafkaTests.chargeRequest(orderId, MERCHANT, AMOUNT, CARD));
     }
 
-    /** Refused and tried again at least twice, so every retry's lines are in the capture. */
-    private static void awaitRetries(CapturedOutput output, int from) {
-        await().atMost(PATIENCE).until(() -> count(since(output, from), RETRY_LINE) >= 2);
+    private void send(long orderId, String value) throws Exception {
+        kafka.send(PaymentRequestKafkaTests.CHARGE_TOPIC, Long.toString(orderId), value).get();
+    }
+
+    /** Refused at every attempt, so the lines of every retry and of the dead letter are in the capture. */
+    private String awaitTheDeadLetter(long orderId) {
+        return TopicReader.readKey(broker, PaymentRequestKafkaTests.CHARGE_TOPIC + ".DLT", Long.toString(orderId), 1)
+                .getFirst().value();
     }
 
     private void awaitTheRow(long orderId) {
         await().atMost(PATIENCE).until(() -> transactions.findByOrderIdAndMerchantId(orderId, MERCHANT).isPresent());
-    }
-
-    private static int count(String text, String part) {
-        Matcher matcher = Pattern.compile(Pattern.quote(part)).matcher(text);
-        int count = 0;
-        while (matcher.find()) {
-            count++;
-        }
-        return count;
     }
 
     /**

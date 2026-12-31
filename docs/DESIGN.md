@@ -666,7 +666,8 @@ choosing a card number.
   - `orderId` and `merchantId` positive.
   - `amount` > 0, at most 2 decimal places (more is refused, never rounded),
     and at most 9,999,999,999.99, the column's maximum. A larger amount would
-    otherwise become a database error, which is retried forever.
+    otherwise become a row the database refuses, tried 5 times and then
+    dead-lettered (Section 5).
   - `cardNumber` 12 to 19 ASCII digits. No Luhn check: the mock approves any
     number not in its table.
   - `transactionRef` in the format below.
@@ -2955,6 +2956,22 @@ payment-service; the requests that cause them are below):
   one instead. A test checks that no transaction is open at either point, because
   the race tests alone would not notice: the abort is a database error, which is
   retried, and the retry succeeds.
+- **The retry rule for a database error**, wherever it is in the cause chain:
+  - **The database refuses the row** (Spring's `DataIntegrityViolationException`:
+    a constraint, or a value the column cannot hold, at the statement or at the
+    commit): 5 attempts, waiting 1, 2, 4 and 8 s, then the dead-letter topic
+    and the next record. The same row will most likely be refused every time,
+    and with no limit it would hold up every record behind it in its partition.
+    A lost race looks the same, so it gets the retries instead of none. The
+    15 s are well inside order-service's 2 minute deadline.
+  - **Any other database error** (an outage, a lock timeout, a missing column)
+    says nothing about the request: retry with no limit, waiting 1, 2, 4 … up to
+    60 s. Its attempts are not counted: if the kind of failure changes, the
+    count of 5 starts again.
+
+  promotion-service dead-letters a refused usage row at once (below). The
+  consumers of inventory-service, identity-service and catalog-service still
+  retry every database error with no limit (ROADMAP F).
 - **A request that cannot be handled:**
 
   | Case | Action |
@@ -2963,10 +2980,10 @@ payment-service; the requests that cause them are below):
   | Unknown `schemaVersion` | Dead-letter topic, then the next record |
   | A refund rejected in Section 2 (unknown reference, `DECLINED`, another order's or merchant's) | Dead-letter topic, then the next record |
   | Any unexpected exception | Dead-letter topic, then the next record |
-  | Database error (anywhere in the cause chain) | Retry with no limit, seeking back, waiting 1, 2, 4 … up to 60 s; the offset is not committed |
+  | A row the database refuses (the rule above) | 5 attempts, seeking back, waiting 1, 2, 4 and 8 s; then the dead-letter topic and the next record |
+  | Any other database error | Retry with no limit, seeking back, waiting 1, 2, 4 … up to 60 s; the offset is not committed |
 
-  A database error says nothing about the request, so it is never dead-lettered.
-  Validation keeps a valid request from causing one: the largest valid ids and
+  Validation keeps a valid request from being refused: the largest valid ids and
   amount fit every column (tested). If the dead-letter publish fails, the record
   is tried again, not dropped.
 - **Dead-letter topics:** `order.merchant-charge.requested.DLT` and
@@ -3013,9 +3030,9 @@ payment-service; the requests that cause them are below):
   `RefusedRowAtRootTraceTests` (PostgreSQL only) refuse a charge's row three
   ways (a CHECK added by the test, a lost race on `(orderId, merchantId)`, a
   deferred exclusion constraint refusing only at the commit), each called
-  directly and through the listener: neither the card number, nor the refused
-  amount, nor the database's error text is in any log line, at the service's
-  levels and with the ROOT logger at TRACE (the Kafka client and
+  directly and through the listener, up to the dead letter: neither the card
+  number, nor the refused amount, nor the database's error text is in any log
+  line, at the service's levels and with the ROOT logger at TRACE (the Kafka client and
   `DefaultKafkaProducerFactory` kept at DEBUG, as above). The relay and its
   scheduler log a failure by class only, and `lastError` holds the class only.
 - **A failed send is logged with its topic and key only**, by payment-service's

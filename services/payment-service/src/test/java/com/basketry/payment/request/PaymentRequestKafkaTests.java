@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import com.basketry.payment.outbox.OutboxEvent;
@@ -36,6 +37,7 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.ApplicationContext;
 import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
 import org.springframework.kafka.core.KafkaAdmin;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -262,6 +264,71 @@ class PaymentRequestKafkaTests extends PaymentServiceTestBase {
         verify(spiedPayments, atLeast(16)).authorize(argThat((ChargeCommand command) -> command.orderId() == order));
         assertThat(transactionsOf(order)).hasSize(1);
         assertNoDeadLetter(CHARGE_DLT, order);
+    }
+
+    /**
+     * A row the database refuses (a CHECK added by the test) is tried 5 times
+     * and dead-lettered with its exact bytes and our two headers, by class
+     * only. The charge behind it in the partition goes through while the CHECK
+     * still stands. Once the cause is fixed, a replay of the dead letter
+     * charges once. Mutations: refused rows retried with no limit (the old
+     * rule: no dead letter, and the charge behind it never tried); refused
+     * rows dead-lettered at once (1 attempt).
+     */
+    @Test
+    void aRefusedRowIsDeadLetteredAfterFiveAttemptsAndTheNextIsHandled(CapturedOutput output) throws Exception {
+        long order = newOrder();
+        String refused = chargeRequest(order, 3, "7777.77", APPROVED_CARD);
+        int from = output.getAll().length();
+        ConsumerRecord<String, String> deadLetter;
+        jdbc.execute("ALTER TABLE payment_transaction ADD CONSTRAINT ck_test_refused CHECK (amount <> 7777.77)");
+        try {
+            send(CHARGE_TOPIC, order, refused);
+            send(CHARGE_TOPIC, order, chargeRequest(order, 4, "1.00", APPROVED_CARD));
+
+            deadLetter = TopicReader.readKey(broker, CHARGE_DLT, Long.toString(order), 1).getFirst();
+            awaitRows(order, 1);
+        } finally {
+            jdbc.execute("ALTER TABLE payment_transaction DROP CONSTRAINT ck_test_refused");
+        }
+
+        verify(spiedPayments, times(5)).authorize(argThat((ChargeCommand command) ->
+                command.orderId() == order && command.merchantId() == 3));
+        assertThat(transactionsOf(order)).extracting(PaymentTransaction::getMerchantId).containsExactly(4L);
+        assertThat(deadLetter.value()).isEqualTo(refused);
+        assertThat(TopicReader.header(deadLetter, KafkaHeaders.DLT_EXCEPTION_FQCN))
+                .isEqualTo(DataIntegrityViolationException.class.getName());
+        assertThat(TopicReader.header(deadLetter, KafkaHeaders.DLT_EXCEPTION_MESSAGE))
+                .isEqualTo(PaymentRequestConsumerConfig.UNEXPECTED);
+        assertThat(output.getAll().substring(from)).contains(" to " + CHARGE_DLT + " after an unexpected error: "
+                + DataIntegrityViolationException.class.getName());
+
+        send(CHARGE_TOPIC, order, deadLetter.value());
+
+        awaitRows(order, 2);
+        assertThat(transactionsOf(order)).extracting(PaymentTransaction::getMerchantId).containsExactlyInAnyOrder(3L, 4L);
+    }
+
+    /**
+     * The limit counts refusals only: an outage before them uses none of the 5
+     * attempts, so a charge is never given up because the database was down.
+     * Mutation: one limit for every database failure (dead-lettered during the outage).
+     */
+    @Test
+    void anOutageUsesNoneOfARefusedRowsAttempts() throws Exception {
+        long order = newOrder();
+        Stubber failures = doThrow(new DataAccessResourceFailureException("database down"));
+        for (int failure = 1; failure < 15; failure++) {
+            failures = failures.doThrow(new DataAccessResourceFailureException("database down"));
+        }
+        failures.doThrow(new DataIntegrityViolationException("refused"))
+                .when(spiedPayments).authorize(argThat(command -> command.orderId() == order));
+
+        send(CHARGE_TOPIC, order, chargeRequest(order, 3, "25.50", APPROVED_CARD));
+
+        assertThat(TopicReader.header(TopicReader.readKey(broker, CHARGE_DLT, Long.toString(order), 1).getFirst(),
+                KafkaHeaders.DLT_EXCEPTION_FQCN)).isEqualTo(DataIntegrityViolationException.class.getName());
+        verify(spiedPayments, times(20)).authorize(argThat((ChargeCommand command) -> command.orderId() == order));
     }
 
     /**

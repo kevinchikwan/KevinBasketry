@@ -11,6 +11,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.kafka.config.TopicBuilder;
 import org.springframework.kafka.core.KafkaAdmin;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -28,9 +29,13 @@ import org.springframework.util.backoff.FixedBackOff;
  * 5, payment-service requests).
  *
  * <ul>
- *   <li>A database failure says nothing about the request, so it is retried
- *       with no limit, by seeking back: an outage never drops a request. The
- *       offset is not committed meanwhile.</li>
+ *   <li>A database failure (an outage, a lock timeout) says nothing about the
+ *       request, so it is retried with no limit, by seeking back: an outage
+ *       never drops a request. The offset is not committed meanwhile.</li>
+ *   <li>A row the database refuses (a constraint, a value it cannot hold) will
+ *       most likely be refused every time, so it is tried
+ *       {@value #REFUSED_ROW_ATTEMPTS} times in all and then goes to the
+ *       dead-letter topic: it must not hold up its partition for ever.</li>
  *   <li>Anything else, a rejected request or a bug, goes straight to the
  *       request topic's dead-letter topic, so one bad record never blocks its
  *       partition. If that publish fails, the record is tried again.</li>
@@ -46,6 +51,10 @@ import org.springframework.util.backoff.FixedBackOff;
 class PaymentRequestConsumerConfig {
 
     private static final Logger log = LoggerFactory.getLogger(PaymentRequestConsumerConfig.class);
+
+    /** The first attempt and 4 retries, after 1, 2, 4 and 8 s. */
+    static final int REFUSED_ROW_ATTEMPTS = 5;
+
     static final String UNEXPECTED = "Unexpected error; see the payment-service log for this record";
 
     /** Read by {@link KafkaAdmin#initialize()}, on first use: startup never touches Kafka. */
@@ -101,7 +110,13 @@ class PaymentRequestConsumerConfig {
         };
         // Not the other way round: with a default of no retries, the handler never calls the function.
         DefaultErrorHandler handler = new DefaultErrorHandler(recoverer, unlimited(properties));
-        handler.setBackOffFunction((record, failure) -> isDatabaseFailure(failure) ? null : new FixedBackOff(0, 0));
+        handler.setBackOffFunction((record, failure) -> {
+            // First: a refused row is a database failure too.
+            if (isRefusedRow(failure)) {
+                return limited(properties);
+            }
+            return isDatabaseFailure(failure) ? null : new FixedBackOff(0, 0);
+        });
         return handler;
     }
 
@@ -109,7 +124,13 @@ class PaymentRequestConsumerConfig {
         return record.topic() + PaymentRequestProperties.DEAD_LETTER_SUFFIX;
     }
 
-    private static BackOff unlimited(PaymentRequestProperties properties) {
+    static BackOff limited(PaymentRequestProperties properties) {
+        ExponentialBackOff backOff = unlimited(properties);
+        backOff.setMaxAttempts(REFUSED_ROW_ATTEMPTS - 1); // counts the retries only
+        return backOff;
+    }
+
+    private static ExponentialBackOff unlimited(PaymentRequestProperties properties) {
         ExponentialBackOff backOff = new ExponentialBackOff(properties.retryInitial().toMillis(), 2);
         backOff.setMaxInterval(properties.retryMax().toMillis());
         return backOff;
@@ -123,6 +144,19 @@ class PaymentRequestConsumerConfig {
     static boolean isDatabaseFailure(Throwable failure) {
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
             if (cause instanceof DataAccessException || cause instanceof TransactionException) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The database refused the row itself, at the statement or at the commit.
+     * A lost race looks the same, which is why it still gets a few retries.
+     */
+    static boolean isRefusedRow(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof DataIntegrityViolationException) {
                 return true;
             }
         }

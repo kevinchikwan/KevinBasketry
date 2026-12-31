@@ -64,10 +64,11 @@ class RefusedRowAtRootTraceTests extends DatabaseRefusalTestBase {
     @Test
     void noLoggerAtTraceQuotesARowRefusedByACheckThroughTheListener(CapturedOutput output) throws Exception {
         int from = output.getAll().length();
-        refusedByACheckThroughTheListener(9202, output, from);
+        refusedByACheckThroughTheListener(9202);
 
         assertTheCaptureIsAtTrace(since(output, from), true, true);
-        assertThat(since(output, from)).contains(RETRY_LINE).contains(chargeLine(9202));
+        assertThat(since(output, from)).contains(RETRY_LINE).contains(DEAD_LETTER_LINE)
+                .contains(chargeLine(9202));
         assertNoLineHoldsTheRow(since(output, from));
     }
 
@@ -115,10 +116,11 @@ class RefusedRowAtRootTraceTests extends DatabaseRefusalTestBase {
     @Test
     void noLoggerAtTraceQuotesARowRefusedByTheCommitThroughTheListener(CapturedOutput output) throws Exception {
         int from = output.getAll().length();
-        refusedByTheCommitThroughTheListener(9206, output, from);
+        refusedByTheCommitThroughTheListener(9206);
 
         assertTheCaptureIsAtTrace(since(output, from), true, true);
-        assertThat(since(output, from)).contains(RETRY_LINE).contains(chargeLine(9206));
+        assertThat(since(output, from)).contains(RETRY_LINE).contains(DEAD_LETTER_LINE)
+                .contains(chargeLine(9206));
         assertNoLineHoldsTheRow(since(output, from));
     }
 

@@ -31,13 +31,18 @@ class RefusedRowAtDefaultLevelsTests extends DatabaseRefusalTestBase {
         assertNoLineHoldsTheRow(since(output, from));
     }
 
-    /** Mutation: the org.hibernate.orm.jdbc.error line removed (the row at WARN, at every retry). */
+    /**
+     * Mutations: the org.hibernate.orm.jdbc.error line removed (the row at
+     * WARN, at every retry); PaymentRequestConsumerConfig's dead-letter line
+     * given the exception (the database's error text).
+     */
     @Test
     void aRowRefusedByACheckIsInNoLineThroughTheListener(CapturedOutput output) throws Exception {
         int from = output.getAll().length();
-        refusedByACheckThroughTheListener(9102, output, from);
+        refusedByACheckThroughTheListener(9102);
 
-        assertThat(since(output, from)).contains(RETRY_LINE).contains(chargeLine(9102));
+        assertThat(since(output, from)).contains(RETRY_LINE).contains(DEAD_LETTER_LINE)
+                .contains(chargeLine(9102));
         assertNoLineHoldsTheRow(since(output, from));
     }
 
@@ -75,12 +80,14 @@ class RefusedRowAtDefaultLevelsTests extends DatabaseRefusalTestBase {
         assertNoLineHoldsTheRow(since(output, from));
     }
 
+    /** Mutation: the dead-letter line given the exception. */
     @Test
     void aRowRefusedByTheCommitIsInNoLineThroughTheListener(CapturedOutput output) throws Exception {
         int from = output.getAll().length();
-        refusedByTheCommitThroughTheListener(9106, output, from);
+        refusedByTheCommitThroughTheListener(9106);
 
-        assertThat(since(output, from)).contains(RETRY_LINE).contains(chargeLine(9106));
+        assertThat(since(output, from)).contains(RETRY_LINE).contains(DEAD_LETTER_LINE)
+                .contains(chargeLine(9106));
         assertNoLineHoldsTheRow(since(output, from));
     }
 }

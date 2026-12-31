@@ -37,9 +37,7 @@ class ApplicationFileTests {
      */
     @Test
     void loggersThatPrintValuesAreHeld() {
-        YamlPropertiesFactoryBean yaml = new YamlPropertiesFactoryBean();
-        yaml.setResources(new ClassPathResource("application.yml"));
-        Properties application = yaml.getObject();
+        Properties application = applicationYml();
 
         assertThat(application.getProperty("logging.level.org.hibernate.orm.jdbc.error")).isEqualTo("OFF");
         assertThat(application.getProperty("logging.level.org.hibernate.orm.jdbc")).isEqualTo("INFO");
@@ -62,5 +60,24 @@ class ApplicationFileTests {
         // Names that Hibernate 7 no longer logs under: a pin on them would hold nothing.
         assertThat(application.getProperty("logging.level.org.hibernate.engine.jdbc.spi.SqlExceptionHelper")).isNull();
         assertThat(application.getProperty("logging.level.org.hibernate.internal.util.EntityPrinter")).isNull();
+    }
+
+    /**
+     * The waits a refused row's 5 attempts use (1, 2, 4 and 8 s: 15 s, well
+     * inside order-service's 2 minute deadline); the Kafka tests set shorter
+     * ones. Mutation: retry-initial at 10s.
+     */
+    @Test
+    void theRetryWaitsStartAtOneSecond() {
+        Properties application = applicationYml();
+
+        assertThat(application.getProperty("basketry.payment-requests.retry-initial")).isEqualTo("1s");
+        assertThat(application.getProperty("basketry.payment-requests.retry-max")).isEqualTo("60s");
+    }
+
+    private static Properties applicationYml() {
+        YamlPropertiesFactoryBean yaml = new YamlPropertiesFactoryBean();
+        yaml.setResources(new ClassPathResource("application.yml"));
+        return yaml.getObject();
     }
 }

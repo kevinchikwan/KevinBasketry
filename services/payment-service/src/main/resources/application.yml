@@ -149,5 +149,6 @@ basketry:
     dead-letter-partitions: 3
     replication-factor: 1
     # After a database failure: wait 1s, 2s, 4s ... up to 60s, with no limit on attempts.
+    # A row the database refuses waits the same way, but is dead-lettered after 5 attempts.
     retry-initial: 1s
     retry-max: 60s
