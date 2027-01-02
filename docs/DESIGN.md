@@ -1803,7 +1803,10 @@ one global Jackson setting, as in identity-service. CORS allows
 
 - `GET /stock` (Admin, or a merchant). Same paging as `GET /accounts`: `page`
   from 0 (default 0), `size` 1..100 (default 20), anything out of range a 400,
-  product order, a page past the end 200 with empty `content`. Response:
+  product order, a page past the end 200 with empty `content`. `page` is at most
+  21,474,836 whatever the size, so that page × size always fits the query's
+  offset (an int); a larger one is a 400 for anyone, in catalog-service's shape:
+  `page must be a whole number from 0 to 21474836.` Response:
   `{content, page, size, totalElements, totalPages}`. A merchant sees only its
   own products (the token's `merchantId` claim, which counts only with the
   `MERCHANT` capability). Admin sees every product, or one merchant's with
@@ -1829,7 +1832,8 @@ one global Jackson setting, as in identity-service. CORS allows
   `PRODUCT_OWNED_BY_OTHER_MERCHANT`: the owner never changes. catalog-service
   will call it when it creates a product (Section 6).
 - `GET /internal/stock?productIds=1,2,3` (internal key only). 1 to 100
-  positive ids, else 400. Response `{content: [{productId, quantity}]}` in
+  positive ids, else 400; an empty id (`1,,2`, or a NUL character) is a 400 in
+  catalog-service's shape, never ignored. Response `{content: [{productId, quantity}]}` in
   product order, a repeated id answered once, and products with no stock row
   left out (catalog-service shows them as out of stock). Read from Postgres,
   never from the Redis counters.

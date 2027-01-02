@@ -33,6 +33,12 @@ public class StockController {
 
     static final int DEFAULT_PAGE_SIZE = 20;
     static final int MAX_PAGE_SIZE = 100;
+    /**
+     * The last page whose offset, page x size, is an int at every size
+     * ({@code Integer.MAX_VALUE / MAX_PAGE_SIZE}): Hibernate takes no larger
+     * one. The same cap whatever the size.
+     */
+    static final int MAX_PAGE = 21_474_836;
 
     private final StockLevelRepository stockLevels;
     private final StockService stock;
@@ -45,7 +51,8 @@ public class StockController {
     /**
      * Admin: every product, or one merchant's with {@code merchantId}. A
      * merchant: its own products only; a {@code merchantId} other than its own
-     * is a 403. Paging as GET /accounts, in product order.
+     * is a 403. Paging as GET /accounts, in product order; a page above
+     * {@link #MAX_PAGE} is a 400 for anyone.
      */
     @GetMapping("/stock")
     @Transactional(readOnly = true)
@@ -53,6 +60,9 @@ public class StockController {
                           @RequestParam(defaultValue = "" + DEFAULT_PAGE_SIZE) @Min(1) @Max(MAX_PAGE_SIZE) int size,
                           @RequestParam(required = false) @Min(1) Long merchantId,
                           @AuthenticationPrincipal Jwt jwt) {
+        if (page > MAX_PAGE) {
+            throw InvalidParameterException.page();
+        }
         PageRequest request = PageRequest.of(page, size, Sort.by("productId").ascending());
         if (TokenCapabilities.isAdmin(jwt)) {
             return StockPage.from(merchantId == null

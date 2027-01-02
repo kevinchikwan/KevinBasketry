@@ -1,5 +1,6 @@
 package com.basketry.inventory.web;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -7,8 +8,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.basketry.inventory.support.InventoryServiceTestBase;
 import com.basketry.inventory.support.TestTokens;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.test.json.JsonCompareMode;
 
 /** GET /stock and GET /stock/{productId} (FR-M4; DESIGN.md Section 3, inventory-service). */
@@ -67,6 +71,55 @@ class StockQueryTests extends InventoryServiceTestBase {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content.length()").value(0))
                 .andExpect(jsonPath("$.totalElements").value(3));
+    }
+
+    /**
+     * A page whose offset overflows an int at size 100: a 400 naming the
+     * parameter and its range, never the value, at every size and for anyone
+     * (a buyer too, who got a 403, as for every invalid parameter). At size 100
+     * it was a 500; at size 1, an empty 200. The last page allowed is
+     * still a 200. Mutations: the check removed; the cap one higher; the cap
+     * only for an offset that overflows; the check after the capability.
+     */
+    @ParameterizedTest(name = "{0}, page {1}, size {2}")
+    @CsvSource({"merchant,21474837,100", "merchant,21474837,1", "merchant,2147483647,100", "merchant,2147483647,20",
+            "admin,21474837,100", "admin,21474837,1", "buyer,21474837,100", "buyer,21474837,1"})
+    void aPageAboveTheCapIs400ForAnyone(String caller, String page, String size) throws Exception {
+        String violation = "page must be a whole number from 0 to 21474836.";
+        String token = switch (caller) {
+            case "merchant" -> OWNER;
+            case "admin" -> TestTokens.admin();
+            default -> TestTokens.buyer(20);
+        };
+
+        String answer = perform(bearer(get("/stock").param("page", page).param("size", size), token))
+                .andExpect(status().isBadRequest())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(answer).isEqualTo("{\"detail\":\"" + violation + "\",\"instance\":\"/stock\","
+                + "\"status\":400,\"title\":\"Bad Request\",\"violations\":[\"" + violation + "\"]}");
+    }
+
+    /** Mutation: the cap one lower. */
+    @Test
+    void theLastPageAllowedIsAnEmptyPageAtEverySize() throws Exception {
+        for (String size : List.of("1", "100")) {
+            for (String token : List.of(OWNER, TestTokens.admin())) {
+                perform(bearer(get("/stock").param("page", "21474836").param("size", size), token))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.content.length()").value(0))
+                        .andExpect(jsonPath("$.page").value(21474836));
+            }
+        }
+    }
+
+    /** With another parameter out of range, Spring's own answer stays. Mutation: size's rule removed. */
+    @Test
+    void aPageAboveTheCapWithAnInvalidSizeKeepsSpringsAnswer() throws Exception {
+        perform(bearer(get("/stock").param("page", "21474837").param("size", "101"), OWNER))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Validation failure"))
+                .andExpect(jsonPath("$.violations").doesNotExist());
     }
 
     /** Out of range is a 400, never clamped; also for a caller who would get 403. */

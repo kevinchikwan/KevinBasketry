@@ -7,6 +7,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Size;
 import java.util.List;
+import java.util.Objects;
 import java.util.TreeSet;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -51,12 +52,17 @@ public class InternalStockController {
     /**
      * The stock of up to 100 products, for showing products out of stock
      * (FR-M6). Products with no stock row are left out; a repeated id is
-     * answered once.
+     * answered once. An empty id ({@code 1,,2}, or a NUL character) arrives as
+     * null, which {@code @Min} lets through: a 400, not "ignored", so a
+     * caller's bug is seen.
      */
     @GetMapping("/internal/stock")
     @Transactional(readOnly = true)
     public StockAvailability availability(
             @RequestParam @Size(min = 1, max = MAX_PRODUCT_IDS) List<@Min(1) Long> productIds) {
+        if (productIds.stream().anyMatch(Objects::isNull)) {
+            throw InvalidParameterException.productIds();
+        }
         return new StockAvailability(stockLevels.findByProductIdInOrderByProductIdAsc(new TreeSet<>(productIds))
                 .stream()
                 .map(level -> new StockAvailability.Item(level.getProductId(), level.getQuantity()))
