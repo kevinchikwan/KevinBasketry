@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.basketry.identity.account.Account;
 import com.basketry.identity.account.AccountRegistrationService;
 import com.basketry.identity.account.AccountRepository;
+import com.basketry.identity.support.LogLevelsPutBackCheck;
 import com.basketry.identity.support.LogLevelsRestored;
 import com.jayway.jsonpath.JsonPath;
 import java.net.URI;
@@ -34,9 +35,10 @@ import org.springframework.test.context.TestPropertySource;
  * can quote the input, and a failed @Valid check is logged with its rejected
  * value. Each case: no log line and no answer holds a sentinel, while
  * Spring's web layer logs at TRACE and Tomcat and our own loggers at DEBUG.
- * Those levels are put back afterwards (LogLevelsRestored).
+ * Those levels are put back afterwards (LogLevelsRestored; mutation: the LEVELS
+ * field removed, and LogLevelsPutBackCheck fails the class).
  */
-@ExtendWith(OutputCaptureExtension.class)
+@ExtendWith({OutputCaptureExtension.class, LogLevelsPutBackCheck.class})
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @TestPropertySource(properties = {
         "logging.level.org.springframework.web=TRACE",
