@@ -20,9 +20,10 @@ public class AuthController {
 
     /**
      * 200 with a signed JWT; 401 for an unknown email or wrong password (same
-     * response for both); 403 for a deactivated buyer. The body is read and
-     * validated by RequestBodyReader, so neither the email nor the password
-     * reaches Spring's log (ROADMAP F2).
+     * response for both); 403 for a deactivated buyer; 400 naming the field for
+     * an email with a NUL character. The body is read and validated by
+     * RequestBodyReader, so neither the email nor the password reaches Spring's
+     * log (ROADMAP F2).
      */
     @PostMapping("/auth/login")
     public LoginResponse login(@RequestBody(required = false) byte[] body, HttpServletRequest http)

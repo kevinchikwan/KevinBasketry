@@ -16,6 +16,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -43,6 +44,7 @@ class IdentityBadRequestBodiesTests {
     private static final String INVALID = "Invalid request content.";
     private static final String TEXT_PLAIN = "Content-Type 'text/plain;charset=UTF-8' is not supported.";
     private static final String NO_TYPE = "Content-Type 'application/octet-stream' is not supported.";
+    private static final String NUL_EMAIL = "email must not contain a NUL character.";
     private static final String GOOD_PASSWORD = "Corr3ct-Horse!";
     private static final String WEAK = "Password must be at least 8 characters. Password must contain an uppercase"
             + " letter (A-Z). Password must contain a digit (0-9). Password must contain a special character from"
@@ -153,6 +155,48 @@ class IdentityBadRequestBodiesTests {
     void loginAnswersAreUnchanged(String name, String contentType, String body, int status, String expected)
             throws Exception {
         assertAnswer(post("/auth/login"), contentType, body, status, expected);
+    }
+
+    /**
+     * A NUL anywhere in the login email: a 400 naming the field, never its
+     * value, with the violations as in catalog-service. PostgreSQL refuses such
+     * a text, so before the check this was a 500 there and a 401 on H2.
+     * Mutations: the check removed; only a leading NUL checked; the email
+     * quoted in the detail.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"buyer\\u0000@example.com", "\\u0000target@example.com", "target@example.com\\u0000",
+            " target@example.com \\u0000 ", "\\u0000"})
+    void aLoginEmailWithANulIs400NamingTheField(String email) throws Exception {
+        assertAnswer(post("/auth/login"), "application/json",
+                "{\"email\":\"" + email + "\",\"password\":\"" + GOOD_PASSWORD + "\"}", 400,
+                "{\"detail\":\"" + NUL_EMAIL + "\",\"instance\":\"/auth/login\",\"status\":400,\"title\":\"Bad"
+                        + " Request\",\"violations\":[\"" + NUL_EMAIL + "\"]}");
+    }
+
+    /**
+     * The NUL is checked last, so what was answered without reaching the
+     * database still is: no password, or one over BCrypt's 72 bytes. Mutation: the check moved
+     * before the password's length.
+     */
+    @Test
+    void aNulInTheLoginEmailIsCheckedAfterTheOtherRules() throws Exception {
+        assertAnswer(post("/auth/login"), "application/json", "{\"email\":\"a\\u0000@example.com\"}", 400,
+                problem(INVALID, "/auth/login", 400, "Bad Request"));
+        assertAnswer(post("/auth/login"), "application/json",
+                "{\"email\":\"a\\u0000@example.com\",\"password\":\"" + "x".repeat(73) + "\"}", 401,
+                problem("Invalid email or password.", "/auth/login", 401, "Unauthorized"));
+    }
+
+    /** Register and merchant link never stored one: @Email refuses a NUL. Mutation: @Email removed. */
+    @Test
+    void aNewEmailWithANulIsInvalidContent() throws Exception {
+        assertAnswer(post("/accounts/register"), "application/json",
+                "{\"email\":\"a\\u0000@example.com\",\"password\":\"" + GOOD_PASSWORD + "\"}", 400,
+                problem(INVALID, "/accounts/register", 400, "Bad Request"));
+        assertAnswer(post("/internal/accounts/merchant-link").header("X-Internal-Api-Key", KEY), "application/json",
+                "{\"email\":\"a\\u0000@example.com\",\"merchantId\":5,\"initialPassword\":\"" + GOOD_PASSWORD + "\"}",
+                400, problem(INVALID, "/internal/accounts/merchant-link", 400, "Bad Request"));
     }
 
     static Stream<Arguments> buyerStatus() {

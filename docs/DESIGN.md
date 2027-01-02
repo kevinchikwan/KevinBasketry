@@ -1242,7 +1242,9 @@ shape for review.
   claims determine which capabilities the holder has, not which URL they
   logged in from). One endpoint for everyone: it checks `Account` first,
   then falls back to `AdminAccount`. An `Account` with `buyerActive =
-  false` is refused (Section 2, login rules)
+  false` is refused (Section 2, login rules). An email with a NUL character
+  is a 400 in catalog-service's shape: `detail` and `violations` name the
+  field (`email must not contain a NUL character.`), never the value
 - `GET /accounts` (Admin, paginated — FR-A5). Lists every row in
   `Account` (merchant-linked ones included); `AdminAccount` rows never
   appear. `page` starts at 0 (default 0) and `size` is 1..100 (default

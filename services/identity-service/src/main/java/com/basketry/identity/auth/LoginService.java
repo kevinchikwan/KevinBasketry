@@ -52,6 +52,10 @@ public class LoginService {
         if (password.getBytes(StandardCharsets.UTF_8).length > BCRYPT_MAX_PASSWORD_BYTES) {
             throw new InvalidCredentialsException();
         }
+        // Before the first query: PostgreSQL refuses a NUL in any text it is sent.
+        if (rawEmail.indexOf('\0') >= 0) {
+            throw new InvalidLoginEmailException();
+        }
 
         String email = Emails.normalize(rawEmail);
 

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.basketry.identity.account.Account;
 import com.basketry.identity.account.AccountRegistrationService;
 import com.basketry.identity.account.AccountRepository;
+import com.basketry.identity.support.LogLevelsRestored;
 import com.jayway.jsonpath.JsonPath;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -15,6 +16,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -32,6 +34,7 @@ import org.springframework.test.context.TestPropertySource;
  * can quote the input, and a failed @Valid check is logged with its rejected
  * value. Each case: no log line and no answer holds a sentinel, while
  * Spring's web layer logs at TRACE and Tomcat and our own loggers at DEBUG.
+ * Those levels are put back afterwards (LogLevelsRestored).
  */
 @ExtendWith(OutputCaptureExtension.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -47,6 +50,10 @@ import org.springframework.test.context.TestPropertySource;
 class HttpJacksonMessageLeakTests {
 
     static final String KEY = "test-only-identity-leak-key-not-a-secret";
+
+    @RegisterExtension
+    static final LogLevelsRestored LEVELS = new LogLevelsRestored("org.springframework.web", "org.apache.tomcat",
+            "org.apache.coyote", "org.apache.catalina", "com.basketry");
 
     /** A password that meets the policy (8 to 15, upper, lower, digit, special). */
     private static final String PASSWORD = "Zq7Pw!Lk9xQ";
@@ -124,6 +131,8 @@ class HttpJacksonMessageLeakTests {
                 login("login: a real body followed by a trailing token",
                         "{\"email\":" + q(email()) + ",\"password\":" + q(PASSWORD) + "} x"),
                 login("login: password missing (@Valid)", "{\"email\":" + q(email()) + "}"),
+                login("login: an email with a NUL",
+                        "{\"email\":" + q(EMAIL_HEAD + "\\u0000@example.com") + ",\"password\":" + q(PASSWORD) + "}"),
                 login("login: a wrong password", "{\"email\":" + q(email()) + ",\"password\":" + q(PASSWORD) + "}"),
                 // PATCH /accounts/{id}/buyer-status (Admin)
                 Arguments.of("buyer status as a string", Caller.ADMIN, "PATCH", "buyer-status",
