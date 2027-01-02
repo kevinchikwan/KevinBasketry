@@ -84,6 +84,27 @@ class UpdateProductEndpointTests extends CatalogServiceTestBase {
         assertThat(stored().isActive()).isTrue();
     }
 
+    /**
+     * A NUL in a text is a 400 naming the field, never its value, and nothing
+     * changes; PostgreSQL refuses such a row, so it was a 500 there (H2 stored
+     * it: a 200). The whole answer. Mutation: the check removed for the field.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"name", "description", "category"})
+    void aNulInATextIs400NamingTheField(String field) throws Exception {
+        String violation = field + " must not contain a NUL character.";
+
+        String answer = perform(json(bearer(patch("/products/" + tea), ownerToken()),
+                "{\"price\":3.00,\"" + field + "\":\"sentinel\\u0000\"}"))
+                .andExpect(status().isBadRequest())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(answer).isEqualTo("{\"detail\":\"" + violation + "\",\"instance\":\"/products/" + tea
+                + "\",\"status\":400,\"title\":\"Bad Request\",\"violations\":[\"" + violation + "\"]}");
+        assertThat(stored().getPrice()).isEqualByComparingTo("2.50");
+        assertThat(stored().getName()).isEqualTo("Tea");
+    }
+
     /** 400 before 403. Mutation: check ownership first (another merchant would get 403 here). */
     @Test
     void anInvalidChangeIs400EvenForAnotherMerchant() throws Exception {

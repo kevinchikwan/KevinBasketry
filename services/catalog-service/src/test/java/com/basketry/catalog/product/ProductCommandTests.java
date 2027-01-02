@@ -59,6 +59,27 @@ class ProductCommandTests {
                 .containsExactly("name is required.", "category is required.");
     }
 
+    /**
+     * PostgreSQL cannot store a NUL, wherever it is in the text; the field is
+     * named, its value never. With a broken length both are named, as every
+     * broken rule is. Mutations: the check removed for one of the fields; the
+     * check only when the length is right.
+     */
+    @Test
+    void aNulInAnyTextIsRefusedNamingTheField() {
+        assertThat(refused(() -> create("Te\0a", "\0", "Drinks\0", "1.00")).getViolations())
+                .containsExactly("name must not contain a NUL character.",
+                        "description must not contain a NUL character.",
+                        "category must not contain a NUL character.");
+        assertThat(refused(() -> create("\0" + "n".repeat(100), "", "c", "1.00")).getViolations())
+                .containsExactly("name must be at most 100 characters.", "name must not contain a NUL character.");
+        assertThat(refused(() -> new ProductChanges(Optional.of("\0"), Optional.of("d\0"), Optional.of("\0c"),
+                Optional.empty(), Optional.empty())).getViolations())
+                .containsExactly("name must not contain a NUL character.",
+                        "description must not contain a NUL character.",
+                        "category must not contain a NUL character.");
+    }
+
     /** Mutation: stop at the first violation (the merchant would fix them one request at a time). */
     @Test
     void everyViolationIsNamedAtOnce() {

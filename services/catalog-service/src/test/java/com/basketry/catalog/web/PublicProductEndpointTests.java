@@ -1,5 +1,6 @@
 package com.basketry.catalog.web;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.head;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -8,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.basketry.catalog.product.ProductChanges;
 import com.basketry.catalog.support.CatalogServiceTestBase;
 import com.basketry.catalog.support.TestTokens;
+import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -67,6 +69,37 @@ class PublicProductEndpointTests extends CatalogServiceTestBase {
         String[] pair = parameter.split("=", 2);
 
         perform(get("/products").param(pair[0], pair[1])).andExpect(status().isBadRequest());
+    }
+
+    /**
+     * A NUL in the category: a 400 naming the parameter, never its value; the
+     * body as for a product's own fields. PostgreSQL refuses such a text, so it
+     * was a 500 there (H2 compared it: an empty 200). Mutations: the check removed; only a
+     * leading NUL checked.
+     */
+    @Test
+    void aNulInTheCategoryIs400NamingTheParameter() throws Exception {
+        givenProduct(MERCHANT, "Tea");
+        String violation = "category must not contain a NUL character.";
+
+        for (String encoded : List.of("%00", "Groceries%00", "%00Groceries", "Gro%00ceries")) {
+            String answer = perform(get(URI.create("/products?category=" + encoded)))
+                    .andExpect(status().isBadRequest())
+                    .andReturn().getResponse().getContentAsString();
+
+            assertThat(answer).as(encoded).isEqualTo("{\"detail\":\"" + violation
+                    + "\",\"instance\":\"/products\",\"status\":400,\"title\":\"Bad Request\",\"violations\":[\""
+                    + violation + "\"]}");
+        }
+    }
+
+    /** Spring checks the length first, and its answer stays. Mutation: the length rule removed. */
+    @Test
+    void aCategoryThatIsAlsoTooLongKeepsTheAnswerForItsLength() throws Exception {
+        perform(get(URI.create("/products?category=%00" + "c".repeat(50))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Validation failure"))
+                .andExpect(jsonPath("$.violations").doesNotExist());
     }
 
     @Test

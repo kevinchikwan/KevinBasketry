@@ -1683,7 +1683,9 @@ POST and PATCH, no credentials). Product fields and their rules: Section 2.
 - `GET /products` (public; FR-B3). Paging as `GET /accounts`: `page` from 0
   (default 0), `size` 1..100 (default 20), anything out of range a 400, id
   order, a page past the end 200 with empty `content`. Optional `merchantId`
-  (positive) and `category` (1 to 50 characters, exact and case-sensitive).
+  (positive) and `category` (1 to 50 characters, exact and case-sensitive; one
+  with a NUL character is a 400 whose `detail` and `violations` name the
+  parameter, never the value).
   Filters by `merchantId`, not by merchant code: `merchant.status.changed`
   carries the code only after a merchant's first status change, and no token or
   endpoint gives a buyer the code of a merchant that never changed status. Only
@@ -1700,7 +1702,10 @@ POST and PATCH, no credentials). Product fields and their rules: Section 2.
 - `POST /products` (FR-M2; a token with `MERCHANT`). Body `name`, `category`,
   `price` required, `description` optional. The owner is the token's
   `merchantId`, never a field: any other field (`merchantId`, `active` …) is a
-  400 naming it, and a new product is always active. **201** with
+  400 naming it, and a new product is always active. A broken field rule is a
+  400 whose `violations` names every one, never a value; a NUL character in
+  `name`, `category` or `description` is one (PostgreSQL cannot store it), here
+  and in `PATCH`. **201** with
   `Location: /manage/products/{id}` (the public URL hides the product while its
   merchant is inactive) and the management fields below, `stockRow: PENDING`.
   A buyer or an admin gets 403 (admin can read every product, change none).

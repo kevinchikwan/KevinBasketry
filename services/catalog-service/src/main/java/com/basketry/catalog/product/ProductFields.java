@@ -8,7 +8,8 @@ import java.util.List;
  * {@code violations} and returns the normalized value: names and categories
  * trimmed, prices at scale 2. More than 2 decimals is refused, never rounded;
  * trailing zeros do not count ({@code 9.990} is 9.99), as merchant-service's
- * {@code @Digits}.
+ * {@code @Digits}. No text may hold a NUL character: PostgreSQL cannot store
+ * one (it refused the row, a 500).
  */
 final class ProductFields {
 
@@ -29,6 +30,7 @@ final class ProductFields {
         if (trimmed.length() > ProductLimits.MAX_DESCRIPTION_LENGTH) {
             violations.add("description must be at most " + ProductLimits.MAX_DESCRIPTION_LENGTH + " characters.");
         }
+        refuseNul("description", trimmed, violations);
         return trimmed;
     }
 
@@ -67,6 +69,14 @@ final class ProductFields {
         } else if (trimmed.length() > maxLength) {
             violations.add(field + " must be at most " + maxLength + " characters.");
         }
+        refuseNul(field, trimmed, violations);
         return trimmed;
+    }
+
+    /** Names the field, never its value. */
+    private static void refuseNul(String field, String value, List<String> violations) {
+        if (value.indexOf('\0') >= 0) {
+            violations.add(field + " must not contain a NUL character.");
+        }
     }
 }

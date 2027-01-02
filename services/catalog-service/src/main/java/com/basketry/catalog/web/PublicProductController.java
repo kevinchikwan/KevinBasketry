@@ -3,9 +3,11 @@ package com.basketry.catalog.web;
 import com.basketry.catalog.listing.ListedProduct;
 import com.basketry.catalog.listing.ProductListPage;
 import com.basketry.catalog.listing.ProductListing;
+import com.basketry.catalog.product.InvalidProductException;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Size;
+import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -34,13 +36,17 @@ public class PublicProductController {
      * Paging as GET /accounts: {@code page} from 0, {@code size} 1 to 100,
      * anything out of range a 400, id order, a page past the end 200 with empty
      * {@code content}. {@code merchantId} positive; {@code category} an exact,
-     * case-sensitive match, 1 to 50 characters.
+     * case-sensitive match, 1 to 50 characters, without a NUL character, which
+     * PostgreSQL cannot compare with any stored text (it refused the query).
      */
     @GetMapping("/products")
     public ProductListPage list(@RequestParam(defaultValue = "0") @Min(0) int page,
                                 @RequestParam(defaultValue = "" + DEFAULT_PAGE_SIZE) @Min(1) @Max(MAX_PAGE_SIZE) int size,
                                 @RequestParam(required = false) @Min(1) Long merchantId,
                                 @RequestParam(required = false) @Size(min = 1, max = 50) String category) {
+        if (category != null && category.indexOf('\0') >= 0) {
+            throw new InvalidProductException(List.of("category must not contain a NUL character."));
+        }
         return listing.page(merchantId == null ? OptionalLong.empty() : OptionalLong.of(merchantId),
                 Optional.ofNullable(category), page, size);
     }

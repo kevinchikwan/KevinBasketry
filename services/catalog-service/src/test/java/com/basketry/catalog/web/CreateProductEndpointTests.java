@@ -62,6 +62,28 @@ class CreateProductEndpointTests extends CatalogServiceTestBase {
     }
 
     /**
+     * A NUL in a text is a 400 naming the field, never its value, and nothing
+     * is stored; PostgreSQL refuses such a row, so it was a 500 there (H2
+     * stored it: a 201). The whole answer. Mutation: the check removed for the
+     * field; the value quoted.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"name", "description", "category"})
+    void aNulInATextIs400NamingTheField(String field) throws Exception {
+        String body = VALID.replaceFirst("(\"" + field + "\":\")(\\w)", "$1$2\\\\u0000");
+        assertThat(body).isNotEqualTo(VALID);
+        String violation = field + " must not contain a NUL character.";
+
+        String answer = perform(json(bearer(post("/products"), ownerToken()), body))
+                .andExpect(status().isBadRequest())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(answer).isEqualTo("{\"detail\":\"" + violation + "\",\"instance\":\"/products\",\"status\":400,"
+                + "\"title\":\"Bad Request\",\"violations\":[\"" + violation + "\"]}");
+        assertThat(products.count()).isZero();
+    }
+
+    /**
      * A field takes only its own JSON type: no conversion. Mutations: the
      * plain BigDecimal deserializer ("2.50" accepted); scalar coercion back on
      * (5 accepted as a name).
