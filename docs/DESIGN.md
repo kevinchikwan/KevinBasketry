@@ -181,6 +181,9 @@ OutboxEvent                     -- one row per status change (Section 5)
 - **Field rules** (a violation is a 400):
   - `name`: required, trimmed, 1–100 characters, not unique.
   - `category`: required, trimmed, 1–50 characters, free text.
+  - Neither may hold a NUL character, which PostgreSQL cannot store. The 400
+    has catalog-service's shape (Section 3): `detail` and `violations` name
+    each field, never its value. Checked after the body's other rules.
   - `commissionRate`: required JSON number (a string is a 400),
     0.00–100.00 inclusive, at most 2 decimal places. More decimals is a
     400, never rounded.

@@ -223,6 +223,70 @@ class MerchantBadRequestBodiesTests extends MerchantServiceTestBase {
         }
     }
 
+    /** Name and category as JSON strings; the rest is valid. */
+    private static byte[] named(String name, String category) {
+        return utf8("{\"name\":\"" + name + "\",\"category\":\"" + category + "\",\"kycVerified\":true,"
+                + "\"commissionRate\":5.00,\"loginEmail\":\"nul" + UNIQUE.incrementAndGet() + "@example.com\"}");
+    }
+
+    /**
+     * A NUL anywhere in the name or the category: a 400 naming each field,
+     * never its value, with the violations as in catalog-service, and nothing
+     * saved. PostgreSQL refuses such a row, so it was a 500 there (H2 stored
+     * it: a 201). Mutations: the check removed for one field; only the first
+     * field named; the value quoted.
+     */
+    @Test
+    void aNulInTheNameOrTheCategoryIs400NamingTheField() throws Exception {
+        String name = "name must not contain a NUL character.";
+        String category = "category must not contain a NUL character.";
+        assertNul(named("Sh\\u0000op", "Groceries"), name, "\"" + name + "\"");
+        assertNul(named("\\u0000", "Groceries"), name, "\"" + name + "\"");
+        assertNul(named("Shop", "Groceries\\u0000"), category, "\"" + category + "\"");
+        assertNul(named("Shop\\u0000", "\\u0000Groceries"), name + " " + category,
+                "\"" + name + "\",\"" + category + "\"");
+        assertThat(merchants.count()).isZero();
+    }
+
+    private void assertNul(byte[] body, String detail, String violations) throws Exception {
+        MockHttpServletResponse response = send(HttpMethod.POST, "/merchants", "application/json", body, true);
+
+        assertThat(response.getStatus()).isEqualTo(400);
+        assertThat(response.getContentAsString()).isEqualTo("{\"detail\":\"" + detail
+                + "\",\"instance\":\"/merchants\",\"status\":400,\"title\":\"Bad Request\",\"violations\":["
+                + violations + "]}");
+        assertThat(response.getContentType()).isEqualTo(PROBLEM);
+    }
+
+    /**
+     * The NUL is checked after the body's other rules, so a body that was
+     * already a 400 keeps its answer: a name that is too long, a broken
+     * constraint, a NUL in the login email, an unknown field. Mutation: the
+     * check moved before rejectUnknownFields.
+     */
+    @Test
+    void aNulIsCheckedAfterTheBodysOtherRules() throws Exception {
+        assertShape(Endpoint.CREATE, "application/json", named("\\u0000" + "x".repeat(100), "Groceries"), 400, INVALID, BAD);
+        String nul = new String(named("Shop\\u0000", "Groceries"), StandardCharsets.UTF_8);
+        assertShape(Endpoint.CREATE, "application/json", utf8(nul.replace("5.00", "100.01")), 400, INVALID, BAD);
+        assertShape(Endpoint.CREATE, "application/json",
+                utf8(new String(named("Shop", "Groceries"), StandardCharsets.UTF_8).replace("nul", "n\\u0000")), 400,
+                INVALID, BAD);
+        assertShape(Endpoint.CREATE, "application/json", utf8(nul.replace("}", ",\"note\":1}")), 400,
+                "Unknown field(s): note.", BAD);
+    }
+
+    /** As every rule of the body: 400 before 403. Mutation: the check after requireAdmin. */
+    @Test
+    void aNulIs400ForANonAdminToo() throws Exception {
+        MockHttpServletResponse response = mockMvc.perform(MockMvcRequestBuilders.post("/merchants")
+                .header("Authorization", "Bearer " + TestTokens.buyer(20))
+                .contentType(MediaType.APPLICATION_JSON).content(named("Shop\\u0000", "Groceries")))
+                .andReturn().getResponse();
+
+        assertThat(response.getStatus()).isEqualTo(400);
+    }
+
     /** Wrong types and broken constraints on update. Mutation: problem details disabled. */
     @Test
     void updateWrongTypesAndConstraintsAreAnsweredAsBefore() throws Exception {

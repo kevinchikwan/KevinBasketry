@@ -51,6 +51,7 @@ public class MerchantController {
     public ResponseEntity<OnboardingResponse> onboard(@Valid @RequestBody CreateMerchantRequest request,
                                                       @AuthenticationPrincipal Jwt jwt) {
         request.rejectUnknownFields();
+        request.rejectNul();
         TokenCapabilities.requireAdmin(jwt);
         OnboardingResponse response = onboarding.onboard(request);
         URI location = ServletUriComponentsBuilder.fromCurrentContextPath()

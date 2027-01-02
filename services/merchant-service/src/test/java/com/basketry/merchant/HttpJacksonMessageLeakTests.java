@@ -8,6 +8,8 @@ import com.basketry.merchant.merchant.Merchant;
 import com.basketry.merchant.merchant.MerchantRepository;
 import com.basketry.merchant.outbox.OutboxRepository;
 import com.basketry.merchant.support.FakeIdentityServer;
+import com.basketry.merchant.support.LogLevelsPutBackCheck;
+import com.basketry.merchant.support.LogLevelsRestored;
 import com.basketry.merchant.support.MockIdentityConfig;
 import com.basketry.merchant.support.TestTokens;
 import java.math.BigDecimal;
@@ -22,6 +24,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -47,9 +50,11 @@ import org.springframework.test.web.client.MockRestServiceServer;
  * quote the input, a failed @Valid check is logged with its rejected value,
  * and the request object is logged at TRACE. Each case: no log line and no
  * answer holds a sentinel, while Spring's web layer logs at TRACE and Tomcat
- * and our own loggers at DEBUG.
+ * and our own loggers at DEBUG. Those levels are put back afterwards
+ * (LogLevelsRestored; mutation: the LEVELS field removed, and
+ * LogLevelsPutBackCheck fails the class).
  */
-@ExtendWith(OutputCaptureExtension.class)
+@ExtendWith({OutputCaptureExtension.class, LogLevelsPutBackCheck.class})
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(MockIdentityConfig.class)
 @TestPropertySource(properties = {
@@ -63,6 +68,10 @@ import org.springframework.test.web.client.MockRestServiceServer;
         // Its own context, so the log is bound to this class's output capture.
         "basketry.test.context=jackson-message-leak"})
 class HttpJacksonMessageLeakTests {
+
+    @RegisterExtension
+    static final LogLevelsRestored LEVELS = new LogLevelsRestored("org.springframework.web", "org.apache.tomcat",
+            "org.apache.coyote", "org.apache.catalina", "com.basketry");
 
     private static final String PASSWORD = "Zq7Pw!Lk9xQ";
     /** No punctuation, so Jackson quotes it whole when it is sent unquoted ("Unrecognized token"). */
@@ -169,6 +178,8 @@ class HttpJacksonMessageLeakTests {
                         create(q(NAME), "true", "5.00", q(EMAIL_HEAD + "-example.com"), q(PASSWORD))),
                 of(Target.CREATE, "a name that is too long (@Valid)",
                         create(q(NAME + "x".repeat(100)), "true", "5.00", q(email()), q(PASSWORD))),
+                of(Target.CREATE, "a name with a NUL",
+                        create(q(NAME + "\\u0000"), "true", "5.00", q(email()), q(PASSWORD))),
                 of(Target.CREATE, "commissionRate as a string", create(q(NAME), "true", q(NUMBER), q(email()), q(PASSWORD))),
                 of(Target.CREATE, "commissionRate out of range (@Valid)", create(q(NAME), "true", NUMBER, q(email()), q(PASSWORD))),
                 of(Target.CREATE, "kycVerified as a string", create(q(NAME), q(PASSWORD), "5.00", q(email()), q(PASSWORD))),

@@ -9,6 +9,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -79,6 +80,27 @@ public record CreateMerchantRequest(
             String counted = hidden == 0 ? ""
                     : (named.isEmpty() ? "" : " ") + hidden + " unknown field(s) with a name that is not shown.";
             throw new InvalidRequestBodyException(named + counted + hint);
+        }
+    }
+
+    /**
+     * Throws {@link InvalidRequestBodyException} (400) naming the name and the
+     * category, never their values, if they hold a NUL character: PostgreSQL
+     * cannot store one (it refused the row, a 500). {@code @Email} already
+     * refuses one in the login email.
+     */
+    void rejectNul() {
+        List<String> violations = new ArrayList<>();
+        nulIn("name", name, violations);
+        nulIn("category", category, violations);
+        if (!violations.isEmpty()) {
+            throw new InvalidRequestBodyException(violations);
+        }
+    }
+
+    private static void nulIn(String field, String value, List<String> violations) {
+        if (value.indexOf('\0') >= 0) {
+            violations.add(field + " must not contain a NUL character.");
         }
     }
 
